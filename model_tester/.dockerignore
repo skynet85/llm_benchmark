@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+.gitignore
+*.log
+*.bat
+README.md
+docker-compose.yml
+Dockerfile
+.dockerignore
+_backup-*
+_to_delete
+coverage
+reports
+.stryker-tmp
+benchmark-out
+ux-felulvizsgalat-kepek

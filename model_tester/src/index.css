@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+  /*
+   * Responsive type scale. Every Tailwind size class (text-xs, text-sm…) is
+   * rem-based, so scaling the root scales the whole interface in one place:
+   * ~15.5px on a phone, 16.6px on a laptop, capped at 18px on a large monitor.
+   * The arbitrary px sizes that used to bypass this have been converted to rem
+   * in the components — except in the summary card and the export stamp, which
+   * are image-export artefacts and must render pixel-identically regardless of
+   * the viewer's screen.
+   */
+  html {
+    font-size: clamp(15px, 14px + 0.2vw, 18px);
+  }
+  body {
+    @apply bg-slate-950 text-slate-200 antialiased;
+    font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+@layer base {
+  /*
+   * Keyboard navigation was effectively blind: inputs had focus rings, buttons
+   * and checkbox-cards had none. One rule covers every interactive element.
+   */
+  :where(button, a, select, summary, input[type='checkbox'], input[type='file']):focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 1px theme('colors.slate.950'),
+      0 0 0 3px theme('colors.indigo.500' / 70%);
+    border-radius: 6px;
+  }
+}
+
+/* Respect reduced-motion globally: spinners, fades and bar transitions all
+   collapse to instant. Cheaper and more complete than per-class variants. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Slim, dark scrollbars for the response panes */
+@layer utilities {
+  .scroll-slim {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+  .scroll-slim::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroll-slim::-webkit-scrollbar-thumb {
+    background-color: #334155;
+    border-radius: 9999px;
+  }
+  .scroll-slim::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

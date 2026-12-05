@@ -1,0 +1,28 @@
+services:
+  dashboard:
+    build:
+      context: .
+      args:
+        # Same-origin proxy path: the browser calls the container, the
+        # container calls LM Studio. No CORS involved.
+        DEFAULT_BASE_URL: /lmstudio/v1
+    image: lm-studio-benchmark-dashboard:latest
+    container_name: lm-benchmark-dashboard
+    ports:
+      # Override with: set PORT=9000 && docker compose up -d
+      - "${PORT:-8080}:80"
+    environment:
+      # Where LM Studio lives, as seen from inside the container.
+      LMSTUDIO_HOST: ${LMSTUDIO_HOST:-host.docker.internal}
+      LMSTUDIO_PORT: ${LMSTUDIO_PORT:-1234}
+    volumes:
+      # Optional: the real hardware specification, written by rig-info.bat and
+      # shown on the report. start.bat creates a placeholder if it is missing,
+      # so this mount always resolves; without it the page falls back to what
+      # the browser can see.
+      - ./rig.json:/usr/share/nginx/html/rig.json:ro
+    extra_hosts:
+      # Docker Desktop provides host.docker.internal automatically;
+      # this line is what makes it work on plain Linux Docker too.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
