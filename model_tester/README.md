@@ -1051,3 +1051,9 @@ model lists, port usage and proxy reachability into a single
 | Raising Max token changes nothing | The context is what ran out, not the token budget. The panel warns about this before the run; raise **Kontextus hossz** instead. |
 | Some tests pass, others return nothing | Same cause: the longer prompts push the model over the token budget |
 | LM Studio runs in WSL or another host | Set `LMSTUDIO_HOST` to that machine's IP |
+
+## License
+
+MIT — see [LICENSE](LICENSE). The published run data (`dashboard/runs.json`) holds
+model answers produced on the author's machine; it is shared as evidence for the
+measurements, under the same terms.
