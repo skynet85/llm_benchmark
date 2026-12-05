@@ -129,6 +129,19 @@ export type SlotParamKey =
   | 'flashAttention'
   | 'offloadKvCacheToGpu';
 
+/**
+ * The order the two models run in.
+ *
+ * `AB` is the classic run: A finishes everything, then B. On a single machine
+ * that is a systematic bias, not noise — B always runs on a GPU that A has
+ * already warmed up, and a paired test cannot see a bias that hits every task
+ * the same way. `BA` swaps the slots, so a close result can be checked from
+ * the other side. `ABBA` alternates the model order round by round (A B, B A,
+ * A B …), so warm-up and heat fall on both models alike, at the cost of extra
+ * model loads.
+ */
+export type RunOrder = 'AB' | 'BA' | 'ABBA';
+
 export interface RunConfig {
   baseUrl: string;
   apiKey: string;
@@ -163,6 +176,8 @@ export interface RunConfig {
   metamorphic?: boolean;
   /** Use /api/v0/chat/completions, which reports TTFT and the server's own t/s. */
   useServerStats: boolean;
+  /** Which model runs first, or both alternating. Absent on older runs: `AB`. */
+  order?: RunOrder;
   /**
    * Measure the A model alone. The quality gates answer „is this one model
    * good enough for the job” without a second model to compare against — the

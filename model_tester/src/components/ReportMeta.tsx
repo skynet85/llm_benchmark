@@ -2,6 +2,7 @@ import { Cpu, Link2, Link2Off, ListX } from 'lucide-react';
 import { paramDifferences } from '../lib/params';
 import { describeMetamorphic, type MetamorphicReport } from '../lib/stats';
 import { num } from '../lib/verdict';
+import { describeOrder } from '../lib/schedule';
 import type { ModelSummary, RunConfig, SlotConfig } from '../types';
 
 interface Props {
@@ -202,6 +203,20 @@ export default function ReportMeta({
           kernelek sorrendjének hatását. Ez is valós szám, csak más szám.
           {config.metamorphic &&
             ' A metamorf jelű teszteknél viszont a 2. ismétléstől más prompt ment ki — ott a szórás a modellé.'}
+        </p>
+      )}
+
+      {config.B.model.trim() !== '' && (
+        <p
+          data-testid="run-order-note"
+          className="mb-4 rounded-xl border border-slate-800/60 bg-slate-950/40 p-3 text-xs leading-snug text-muted"
+        >
+          <span className="font-medium text-slate-300">Sorrend: {describeOrder(config.order)}.</span>{' '}
+          {config.order === 'ABBA' && config.repeats > 1
+            ? 'A modellek körönként cseréltek helyet, így a GPU melegedése mindkettőt egyformán érte.'
+            : 'A második modell a már felmelegedett GPU-n futott. Ez rendszeres torzítás, nem zaj, ezért a ' +
+              'statisztikai próba nem szűri ki: szoros sebességkülönbségnél érdemes fordított vagy váltakozó ' +
+              'sorrendben megismételni.'}
         </p>
       )}
 

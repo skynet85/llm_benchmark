@@ -67,14 +67,14 @@ function MetricTile({
   const bWins = metric.winner === 'B';
 
   return (
-    <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
       <p className="text-[11px] font-semibold uppercase tracking-widest text-muted">
         {metric.label}
       </p>
       <p className="mt-0.5 text-[11px] leading-tight text-muted">{metric.hint}</p>
 
       <div className="mt-4 space-y-2">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400" />
           <span
             className={`font-mono text-2xl leading-none ${
@@ -83,9 +83,10 @@ function MetricTile({
           >
             {metric.a}
           </span>
+          {metric.aNote && <span className="text-[11px] text-muted">{metric.aNote}</span>}
         </div>
         {!single && (
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
             <span
               className={`font-mono text-2xl leading-none ${
@@ -94,6 +95,7 @@ function MetricTile({
             >
               {metric.b}
             </span>
+            {metric.bNote && <span className="text-[11px] text-muted">{metric.bNote}</span>}
           </div>
         )}
       </div>
@@ -295,8 +297,8 @@ export default function SummaryCard({
         </div>
       </div>
 
-      {/* ---- the four numbers ---- */}
-      <div className="mt-7 grid grid-cols-4 gap-4">
+      {/* ---- the headline numbers ---- */}
+      <div className="mt-7 grid grid-cols-5 gap-3">
         {metrics.map((m) => (
           <MetricTile key={m.key} metric={m} names={{ A: summaryA.model, B: summaryB.model }} single={single} />
         ))}

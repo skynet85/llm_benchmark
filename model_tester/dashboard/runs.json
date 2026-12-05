@@ -98,7 +98,8 @@
           "quant": "Q4_K_M",
           "format": "gguf",
           "contextLength": 8192
-        }
+        },
+        "usableSec": 24.025691666672625
       },
       "B": {
         "model": "qwen/qwen3.8-27b",
@@ -125,7 +126,8 @@
           "quant": "Q4_K_M",
           "format": "gguf",
           "contextLength": 8192
-        }
+        },
+        "usableSec": 1.3627814814779495
       },
       "tests": [
         {
@@ -2018,7 +2020,11 @@
             }
           }
         }
-      ]
+      ],
+      "usable": {
+        "winner": "B",
+        "caption": "qwen/qwen3.8-27b: 16-szor kevesebb idő egy használható válaszig · 9/9 feladaton"
+      }
     }
   ]
 }

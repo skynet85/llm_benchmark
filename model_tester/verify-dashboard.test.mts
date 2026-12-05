@@ -606,6 +606,32 @@ await run('két futás összevetése modell szerint párosít a dashboardon is',
   dom.window.close();
 });
 
+await run('a részletes nézet mutatja a használható válaszig mért időt, a sikeraránnyal', async () => {
+  const config = cfg();
+  // B: two answers in three fail after 30 s — its median stays flattering.
+  const res = results(config, 3).map((r) =>
+    r.slot === 'B' && r.runIndex > 0 ? { ...r, success: false, content: '', error: 'időtúllépés', durationMs: 30_000 } : r,
+  );
+  const v = buildRunView({ id: 'usable-1', finishedAt: new Date('2026-08-12T12:00:00Z'), config, results: res, prepLog: [], rig: null });
+  assert.equal(v.usable?.winner, 'A');
+  const tests = v.tests.filter((t) => t.B).length;
+  assert.equal(v.B.usableSec, (tests * (6 + 30 + 30)) / tests);
+  const dom = await openFirst(buildDashboardData([v]));
+  const text = dom.window.document.querySelector('#app')!.textContent ?? '';
+  assert.match(text, /Idő \/ használható válasz/);
+  assert.match(text, /\d+\/\d+ sikeres/);
+  assert.match(text, /csak a sikeres kérések/, 'a medián megmondja, mit mér');
+  dom.window.close();
+  // An older export without the field: the page works it out from what it has.
+  const old = JSON.parse(JSON.stringify(v));
+  delete old.A.usableSec;
+  delete old.B.usableSec;
+  delete old.usable;
+  const dom2 = await openFirst(buildDashboardData([old]));
+  assert.match(dom2.window.document.querySelector('#app')!.textContent ?? '', /Idő \/ használható válasz/);
+  dom2.window.close();
+});
+
 console.log(
   failures === 0 ? '\na dashboard és az archívum hibátlan\n' : `\n${failures} ellenőrzés bukott el\n`,
 );

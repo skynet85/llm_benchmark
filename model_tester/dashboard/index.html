@@ -74,6 +74,9 @@ tr.clickable:hover{background:rgba(30,41,59,.35)}
 .tile .hint{font-size:12px;color:var(--faint);margin-top:2px;line-height:1.35}
 .tile .v{font-family:ui-monospace,monospace;font-size:clamp(19px,17px + 0.4vw,24px);margin-top:10px;display:flex;
   align-items:center;gap:8px}
+.tile .v:has(.note){align-items:flex-start}
+.tile .v:has(.note) .dot{margin-top:.5em}
+.tile .v .note{display:block;font:12.5px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--faint);margin-top:2px}
 .notice{border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.55;margin-bottom:16px}
 .notice.warn{border:1px solid rgba(251,191,36,.3);background:rgba(251,191,36,.07);color:#fde68a}
 .notice.info{border:1px solid rgba(129,140,248,.25);background:rgba(129,140,248,.06);color:#c7d2fe}
@@ -141,6 +144,13 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function num(v,d){d=d||0;if(v==null||!isFinite(v))return '—';
   return Number(v).toLocaleString('hu-HU',{minimumFractionDigits:d,maximumFractionDigits:d});}
+/* Seconds per usable answer: all request time over the successful answers.
+   Runs exported before the field existed carry what it is made of. */
+function usableOf(s){
+  if(s.usableSec!==undefined)return s.usableSec;
+  return s.successes>0?s.totalDurationSec/s.successes:null;
+}
+function secs(v){return v==null?'—':num(v,v>=10?1:2)+' mp';}
 function when(s){return new Date(s).toLocaleString('hu-HU');}
 function day(s){return new Date(s).toLocaleDateString('hu-HU',{month:'short',day:'numeric'});}
 /* Only the A model ran: one column everywhere, no comparison. Exports from
@@ -523,7 +533,9 @@ function perfHtml(r){
   h+='<p class="faint mono" style="font-size:12.5px;margin:-4px 0 8px">'+esc(A.model)+' vs '+esc(B.model)+'</p>';
   h+='<div class="scroll"><table><tbody>';
   h+=h2hRow('Medián sebesség (t/mp)',A.tokensPerSecond,B.tokensPerSecond,'',1,true);
-  h+=h2hRow('Medián válaszidő',A.medianDurationSec,B.medianDurationSec,'mp',2,false);
+  h+=h2hRow('Medián válaszidő (csak sikeres)',A.medianDurationSec,B.medianDurationSec,'mp',2,false);
+  var ua=usableOf(A),ub=usableOf(B);
+  if(ua!=null&&ub!=null)h+=h2hRow('Idő / használható válasz',ua,ub,'mp',2,false);
   if(A.medianTtft!=null||B.medianTtft!=null)
     h+=h2hRow('Első token ideje',A.medianTtft||0,B.medianTtft||0,'mp',3,false);
   h+=h2hRow('Futások közti szórás',A.tpsSpreadPct,B.tpsSpreadPct,'%',2,false);
@@ -552,6 +564,7 @@ function perfOneHtml(r){
   h+='<div class="scroll" style="margin-top:14px"><table><tbody>';
   [['Medián sebesség',num(A.tokensPerSecond,1)+' t/mp'],['Medián válaszidő',num(A.medianDurationSec,2)+' mp'],
    ['Első token ideje',A.medianTtft!=null?num(A.medianTtft,3)+' mp':'—'],['Futások közti szórás',num(A.tpsSpreadPct,2)+'%'],
+   ['Idő / használható válasz',secs(usableOf(A))],
    ['Teljes futásidő',num(A.totalDurationSec,1)+' mp'],['Generált tokenek',num(A.totalCompletionTokens)],
    ['Sikeres kérés',A.successes+'/'+A.runs]].forEach(function(x){
     h+='<tr><td class="dim" style="font-size:13.5px">'+x[0]+'</td><td class="mono ca" style="text-align:right;font-size:13.5px">'+x[1]+'</td></tr>';
@@ -734,9 +747,18 @@ function detailHtml(r){
     num(r.A.score.pct)+'% <span class="faint" style="font-size:14.5px">'+r.A.score.earned+'/'+r.A.score.possible+'</span>',
     o?null:num(r.B.score.pct)+'% <span class="faint" style="font-size:14.5px">'+r.B.score.earned+'/'+r.B.score.possible+'</span>',
     q?q.winner==='A':r.A.score.earned>r.B.score.earned,q?q.winner==='B':r.B.score.earned>r.A.score.earned);
-  h+=tile('Medián válaszidő','Feladatonkénti medián, teljes válaszra',
+  h+=tile('Medián válaszidő','Feladatonkénti medián, csak a sikeres kérések',
     num(r.A.medianDurationSec,2)+' mp',o?null:num(r.B.medianDurationSec,2)+' mp',
     r.A.medianDurationSec<r.B.medianDurationSec,r.B.medianDurationSec<r.A.medianDurationSec);
+  /* Beside the median: how long until an answer you can use, failed
+     requests included. Highlighted only when the app would claim it. */
+  var uw=r.usable?r.usable.winner:'tie';
+  var uHint='Minden kérés ideje, a bukottaké is, osztva a sikeres válaszokkal';
+  if(r.usable&&r.usable.caption)uHint+=' · '+esc(r.usable.caption);
+  var sr=function(s){return '<span class="note">'+s.successes+'/'+s.runs+' sikeres</span>';};
+  h+=tile('Idő / használható válasz',uHint,
+    secs(usableOf(r.A))+sr(r.A),o?null:secs(usableOf(r.B))+sr(r.B),
+    uw==='A',uw==='B');
   h+=tile('Generált token','A teljes futás alatt, gondolkodással együtt',
     num(r.A.totalCompletionTokens),o?null:num(r.B.totalCompletionTokens),
     r.A.totalCompletionTokens<r.B.totalCompletionTokens,r.B.totalCompletionTokens<r.A.totalCompletionTokens);

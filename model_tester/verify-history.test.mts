@@ -522,6 +522,14 @@ console.log('\ntételelemzés — melyik szempont mér valamit');
   });
 }
 
+await run('a nem alapértelmezett futási sorrend a sorban és az összevetésben is látszik', () => {
+  const plain = makeMeta();
+  assert.equal(plain.order, undefined, 'A, majd B: nincs külön mező, mint a régi futásoknál');
+  const abba = makeMeta({ config: cfg({ order: 'ABBA' }) });
+  assert.equal(abba.order, 'ABBA');
+  assert.ok(compareRuns(plain, abba).settingChanges.includes('Sorrend: AB → ABBA'));
+});
+
 console.log(
   failures === 0 ? '\na történet-réteg hibátlan\n' : `\n${failures} ellenőrzés bukott el\n`,
 );

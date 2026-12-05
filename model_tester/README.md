@@ -311,12 +311,24 @@ gone through the single inference slot and evicted its cache. Fixed in the
 runner, not in the statistics (`src/lib/schedule.ts`, with a test asserting the
 minimum gap).
 
-**Model A always runs before model B — deliberately visible, not hidden.** A
-long run heats the GPU, and B may run a few percent slower from thermal
-throttling alone. The honest fixes (alternating models per test) would multiply
-model reloads; instead the report shows per-model spread, and the run-to-run
-`tpsSpreadPct` is the number to check if you suspect it. If A and B swapped
-slots reverse the verdict, the verdict was inside the noise anyway.
+**The run order is a setting, and the report names it.** By default A finishes
+everything, then B. A long run heats the GPU, and B can run a few percent
+slower from thermal throttling alone. That is a *systematic* bias, not noise:
+it hits every task the same way, so the paired sign test reads it as a
+consistent difference instead of filtering it out. Three orders are offered —
+**Sorrend** in the run step, `--order` on the CLI:
+
+| Order | What runs when | Model loads |
+| --- | --- | --- |
+| `AB` (default) | A: every round, then B: every round | 2 |
+| `BA` | the same, B first — rerun a close result from the other side | 2 |
+| `ABBA` | rounds alternate the order: A B · B A · A B … — a model's adjacent rounds merge, so 3 repeats run A[1] B[1,2] A[2,3] B[3] | 4 with 3 repeats |
+
+Every block is a model switch, so every block gets its own load and warmup;
+inside a block the rounds keep the interleaving above. The report header states
+the order, and for `AB`/`BA` says plainly that the second model ran on a warm
+GPU. The 5% floor on speed claims absorbs most of the effect; a close speed
+result is worth confirming with `BA` or `ABBA`.
 
 **Failed requests are counted, not retried.** Serious harnesses often retry
 transient errors; this one deliberately does not, because on a single local
@@ -621,6 +633,21 @@ With **Use LM Studio's own timings** enabled the app calls
 If that endpoint is missing the app probes once, falls back to `/v1`, and stops
 retrying. Wall-clock timing is then used instead and TTFT is simply absent.
 
+**Median latency and time to a usable answer are two different numbers, and
+both are shown.** The median response time counts only the requests that came
+back with an answer: it says how fast a model is *when it answers*. **Idő /
+használható válasz** is every request's time — failed ones included — divided
+by the successful answers, with the success rate beside it. A model that
+thinks for a minute, returns nothing in two runs out of three and answers
+quickly in the third has a flattering median and a poor time to a usable
+answer. On the 2026-08-20 run qwq-32b had a median of 9.9 s but spent 24.0 s
+per usable answer (24/27 succeeded); qwen3.8-27b 0.8 s and 1.4 s (27/27).
+
+Both are decided the same way — paired by task, exact sign test, 5% floor. A
+task one side never answered counts as a win for the side that did, but stays
+out of the ratio. When the two sides' success rates differ, the verdict
+sentence speaks about the time to a usable answer, not the median.
+
 ### Repeats and noise
 
 Each test runs **3 times per model** by default, and the charts show the
@@ -698,6 +725,7 @@ npm run bench -- --a qwen3-8b --tests general --gates my-profile.json --metamorp
 | `--tests` | `all` · `general` · `qa` · `quick` · or a comma-separated list of test keys |
 | `--repeats`, `--max-tokens`, `--context`, `--temperature`, `--seed` | as in the app (defaults 3, 4096, 8192, 0, 42) |
 | `--metamorphic` | repeats 2, 3, … send the metamorphic variants |
+| `--order` | `ab` (default) · `ba` · `abba` — which model runs first, or alternating rounds |
 | `--gates` | `router,tester,documents` · `all` · `profile.json` — these decide the exit code |
 | `--no-exclusive` | leave other models loaded, do not reload the one under test |
 | `--timeout-ms`, `--url`, `--out` | per-request timeout (600000), endpoint, output folder (`./benchmark-out`) |
@@ -810,7 +838,7 @@ only those runs; select none to publish everything.
 What the published page has:
 
 - the run list with filters and search;
-- a detail view per run: the four headline numbers; the **speed and latency
+- a detail view per run: the five headline numbers; the **speed and latency
   section** — generation speed, response time, per-test latency and the
   head-to-head table, carrying the same noise-versus-gap warning the app shows,
   so a difference inside the run-to-run spread is never published as a win; the
@@ -927,8 +955,9 @@ Three constraints follow, and they drive the whole layout:
    exporter un-clips that wrapper, so the image is never cut off.
 2. **Landscape, under ~900px tall.** A tall infographic gets scaled down to fit
    the column and becomes unreadable. Staying short keeps the type legible.
-3. **No claim without its caveat.** Four headline numbers — quality, median
-   latency, total generated tokens, throughput — each marked with a winner *only
+3. **No claim without its caveat.** Five headline numbers — quality, median
+   latency, time to a usable answer (with the success rate), total generated
+   tokens, throughput — each marked with a winner *only
    when the gap survives two tests: it must exceed twice the run-to-run spread,
    and it must be at least 2% regardless.* The second rule matters more than it
    looks: with a fixed seed the repeats can come back byte-identical, the

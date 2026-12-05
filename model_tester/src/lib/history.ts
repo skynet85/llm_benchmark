@@ -64,6 +64,8 @@ export interface RunMeta {
   repeats: number;
   /** Repeats 2, 3, … sent metamorphic variants. Absent on older runs: no. */
   metamorphic?: boolean;
+  /** Run order when it was not the default A-then-B. */
+  order?: 'BA' | 'ABBA';
   /** Both slots ran on identical parameters. */
   controlled: boolean;
   /** temperature 0 on both slots. */
@@ -196,6 +198,7 @@ export function buildRunMeta(args: {
     testKeys: args.tests.map((t) => t.key),
     repeats: config.repeats,
     ...(config.metamorphic ? { metamorphic: true } : {}),
+    ...(config.order === 'BA' || config.order === 'ABBA' ? { order: config.order } : {}),
     controlled: args.controlled,
     deterministic: config.A.temperature === 0 && config.B.temperature === 0,
     scoreA: { earned: args.scoreA.earned, possible: args.scoreA.possible, pct: args.scoreA.pct },
@@ -514,6 +517,7 @@ export function compareRuns(a: RunMeta, b: RunMeta): RunComparison {
   note('Ismétlés', earlier.repeats, later.repeats);
   note('Metamorf ismétlés', earlier.metamorphic ? 'igen' : 'nem', later.metamorphic ? 'igen' : 'nem');
   note('Feladatszám', earlier.testCount, later.testCount);
+  note('Sorrend', earlier.order ?? 'AB', later.order ?? 'AB');
   note('Determinisztikus', earlier.deterministic ? 'igen' : 'nem', later.deterministic ? 'igen' : 'nem');
   note('Kontrollált', earlier.controlled ? 'igen' : 'nem', later.controlled ? 'igen' : 'nem');
 

@@ -265,6 +265,76 @@ await run('névelő: „az” magánhangzó és az „egy”, „öt”, „ezer
   assert.equal(withArticle('olmo'), 'az olmo');
 });
 
+console.log('\nfutási sorrend és idő a használható válaszig');
+
+await run('futási terv: AB, BA, és a váltakozó körökre bontva, kevés újratöltéssel', async () => {
+  const { buildRunPlan, buildSchedule, minRepeatGap } = await import('./src/lib/schedule');
+  const show = (p: Array<{ slot: string; rounds: number[] }>) => p.map((b) => `${b.slot}${b.rounds.join('')}`).join(' ');
+  assert.equal(show(buildRunPlan(['A', 'B'], 3, 'AB')), 'A123 B123');
+  assert.equal(show(buildRunPlan(['A', 'B'], 3)), 'A123 B123', 'alapértelmezés: A, majd B');
+  assert.equal(show(buildRunPlan(['A', 'B'], 3, 'BA')), 'B123 A123');
+  // A B | B A | A B — the adjacent rounds of one model merge: four loads, not six.
+  assert.equal(show(buildRunPlan(['A', 'B'], 3, 'ABBA')), 'A1 B12 A23 B3');
+  assert.equal(show(buildRunPlan(['A', 'B'], 4, 'ABBA')), 'A1 B12 A23 B34 A4');
+  assert.equal(show(buildRunPlan(['A', 'B'], 1, 'ABBA')), 'A1 B1', 'egy körben nincs mit váltogatni');
+  assert.equal(show(buildRunPlan(['A'], 3, 'ABBA')), 'A123', 'egy modellnél a sorrend nem számít');
+  for (const order of ['AB', 'BA', 'ABBA'] as const) {
+    for (const repeats of [1, 2, 3, 5]) {
+      const plan = buildRunPlan(['A', 'B'], repeats, order);
+      for (const slot of ['A', 'B'] as const) {
+        const rounds = plan.filter((b) => b.slot === slot).flatMap((b) => b.rounds);
+        assert.deepEqual(rounds, Array.from({ length: repeats }, (_, i) => i + 1), `${order}/${repeats}/${slot}: minden kör pontosan egyszer`);
+      }
+      // Two blocks in a row are always two different models: each is one load.
+      assert.ok(plan.every((b, i) => i === 0 || plan[i - 1].slot !== b.slot), `${order}/${repeats}`);
+      // Inside a block the KV-cache rule still holds: no prompt follows itself.
+      const schedule = buildSchedule(BENCHMARK_TESTS.slice(0, 4), repeats);
+      for (const b of plan) {
+        const part = schedule.filter((s) => b.rounds.includes(s.round));
+        if (b.rounds.length > 1) assert.ok(minRepeatGap(part) >= 4, `${order}/${repeats}: ${minRepeatGap(part)}`);
+      }
+    }
+  }
+});
+
+/** A answers fast when it answers — but two repeats in three time out after a minute. */
+function flakyFast(): TestResult[] {
+  return makeResults({ aContent: () => 'x', bContent: () => 'x', aTokens: 200, bTokens: 200, aSeconds: 1, bSeconds: 3 }).map((r) =>
+    r.slot === 'A' && r.runIndex > 0
+      ? { ...r, success: false, content: '', error: 'időtúllépés', durationMs: 60_000, completionTokens: 0, tokensPerSecond: 0 }
+      : r,
+  );
+}
+
+await run('idő / használható válasz: a bukott kérés ideje is beleszámít, a medián mellett', async () => {
+  const { usableSeconds } = await import('./src/lib/verdict');
+  const results = flakyFast();
+  const s = scenario(results);
+  const latency = s.metrics.find((m) => m.key === 'latency')!;
+  const usable = s.metrics.find((m) => m.key === 'usable')!;
+  // The median only sees the answers: A looks three times faster.
+  assert.equal(latency.winner, 'A');
+  // Per answer, A spends 1 + 60 + 60 = 121 s; B spends 3 s.
+  assert.equal(usableSeconds(results, 'A'), 121);
+  assert.equal(usableSeconds(results, 'B'), 3);
+  assert.equal(usable.winner, 'B', 'a használható válaszig B a gyorsabb');
+  assert.equal(usable.aNote, `${BENCHMARK_TESTS.length}/${BENCHMARK_TESTS.length * 3} sikeres`);
+  assert.equal(usable.bNote, `${BENCHMARK_TESTS.length * 3}/${BENCHMARK_TESTS.length * 3} sikeres`);
+  assert.equal(usableSeconds(results.filter((r) => r.slot === 'B'), 'A'), Number.POSITIVE_INFINITY, 'semmi siker: végtelen');
+});
+
+await run('eltérő sikerarányú futásban a verdikt a használható válaszig mért időről beszél', () => {
+  const s = scenario(flakyFast());
+  const v = buildVerdict(s.metrics, { A: 'alpha', B: 'beta' }, s);
+  assert.match(v.headline, /beta/);
+  assert.match(v.headline, /használható választ/, v.headline);
+  assert.doesNotMatch(v.headline, /alpha .*gyorsabban/, 'a gyakran bukó modell nem lehet a gyorsabb');
+  // Equal success: the median is the honest number, and the old wording stays.
+  const even = scenario(makeResults({ aContent: () => 'x', bContent: () => 'x', aTokens: 200, bTokens: 200, aSeconds: 1, bSeconds: 3 }));
+  const ev = buildVerdict(even.metrics, { A: 'alpha', B: 'beta' }, even);
+  assert.match(ev.headline, /gyorsabban válaszol/, ev.headline);
+});
+
 console.log('\nverdikt — mit szabad állítani');
 
 /** Builds the inputs the card and the verdict both consume. */

@@ -1,4 +1,4 @@
-import type { BenchmarkTest } from '../types';
+import type { BenchmarkTest, RunOrder, Slot } from '../types';
 
 /**
  * The order requests are sent in, for one model.
@@ -65,4 +65,43 @@ export function minRepeatGap(schedule: ScheduledRun[]): number {
     lastSeen.set(run.test.id, i);
   });
   return min;
+}
+
+/**
+ * Which model runs which rounds, in what order.
+ *
+ * One block is one model running one or more rounds back to back, after one
+ * load and one warmup. `AB` and `BA` are two blocks. `ABBA` alternates the
+ * order every round — A B, B A, A B … — and merges a model's adjacent rounds,
+ * so three repeats cost four loads, not six: A[1] B[1,2] A[2,3] B[3]. Every
+ * slot still runs every round exactly once, and inside a block the rounds keep
+ * the interleaving that stops a prompt from following itself.
+ *
+ * A single-model run has one block whatever the order says.
+ */
+export interface RunBlock {
+  slot: Slot;
+  /** 1-based round numbers, ascending. */
+  rounds: number[];
+}
+
+export function buildRunPlan(slots: Slot[], repeats: number, order: RunOrder = 'AB'): RunBlock[] {
+  const all = Array.from({ length: Math.max(1, Math.round(repeats)) }, (_, i) => i + 1);
+  if (slots.length < 2) return slots.map((slot) => ({ slot, rounds: [...all] }));
+  if (order === 'BA') return [{ slot: 'B', rounds: [...all] }, { slot: 'A', rounds: [...all] }];
+  if (order !== 'ABBA') return [{ slot: 'A', rounds: [...all] }, { slot: 'B', rounds: [...all] }];
+  const blocks: RunBlock[] = [];
+  for (const round of all) {
+    for (const slot of (round % 2 === 1 ? ['A', 'B'] : ['B', 'A']) as Slot[]) {
+      const last = blocks[blocks.length - 1];
+      if (last?.slot === slot) last.rounds.push(round);
+      else blocks.push({ slot, rounds: [round] });
+    }
+  }
+  return blocks;
+}
+
+/** How a run order reads in the report, the CLI and the history. */
+export function describeOrder(order: RunOrder | undefined): string {
+  return order === 'BA' ? 'B, majd A' : order === 'ABBA' ? 'váltakozó (A-B-B-A…)' : 'A, majd B';
 }

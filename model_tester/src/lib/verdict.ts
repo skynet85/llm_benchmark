@@ -29,7 +29,7 @@ export function num(value: number | undefined, digits = 0): string {
 
 /* -------------------------------------------------------------- metrics --- */
 
-export type MetricKey = 'quality' | 'latency' | 'tokens' | 'speed';
+export type MetricKey = 'quality' | 'latency' | 'usable' | 'tokens' | 'speed';
 
 export interface HeadlineMetric {
   key: MetricKey;
@@ -38,6 +38,9 @@ export interface HeadlineMetric {
   hint: string;
   a: string;
   b: string;
+  /** A short second line under each value, e.g. the success rate. */
+  aNote?: string;
+  bNote?: string;
   aRaw: number;
   bRaw: number;
   higherIsBetter: boolean;
@@ -139,6 +142,81 @@ function decidePaired(
   };
 }
 
+/* ------------------------------------------------- time to a usable answer --- */
+
+/**
+ * Seconds spent per usable answer: every request's time, failed ones
+ * included, divided by the answers that succeeded.
+ *
+ * The median latency only looks at the requests that came back with an
+ * answer. That says how fast a model is *when it answers*; it does not say how
+ * long you wait for something you can use. A model that thinks for a minute,
+ * returns nothing in two runs out of three and answers quickly in the third
+ * has a fine median and a terrible afternoon. Infinity when nothing succeeded.
+ */
+export function usableSeconds(results: TestResult[], slot: Slot): number {
+  const own = results.filter((r) => r.slot === slot);
+  const ok = own.filter((r) => r.success).length;
+  const total = own.reduce((sum, r) => sum + r.durationMs, 0) / 1000;
+  return ok > 0 ? total / ok : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The same, test by test, paired across the slots.
+ *
+ * A test one side never answered and the other did is a win for the side that
+ * answered — it counts in the sign test — but it has no finite ratio, so it
+ * stays out of the geometric mean. Tests neither side answered say nothing.
+ */
+export function pairedUsable(results: TestResult[]): PairedComparison | undefined {
+  const per = (slot: Slot) => {
+    const out = new Map<number, number>();
+    const ids = new Set(results.filter((r) => r.slot === slot).map((r) => r.testId));
+    for (const id of ids) out.set(id, usableSeconds(results.filter((r) => r.testId === id), slot));
+    return out;
+  };
+  const a = per('A');
+  const b = per('B');
+  const logs: number[] = [];
+  let wins = 0;
+  let losses = 0;
+  let n = 0;
+  for (const [id, va] of a) {
+    const vb = b.get(id);
+    if (vb === undefined || (!Number.isFinite(va) && !Number.isFinite(vb))) continue;
+    n += 1;
+    if (va < vb) wins += 1;
+    else if (vb < va) losses += 1;
+    if (Number.isFinite(va) && Number.isFinite(vb) && va > 0 && vb > 0) logs.push(Math.log(vb / va));
+  }
+  if (n === 0) return undefined;
+  const ratioA = logs.length ? Math.exp(logs.reduce((s, x) => s + x, 0) / logs.length) : 1;
+  return { ratioA, wins, losses, n, p: signTestP(wins, losses) };
+}
+
+function secondsText(value: number): string {
+  return Number.isFinite(value) ? `${num(value, value >= 10 ? 1 : 2)} mp` : '—';
+}
+
+/** The headline tile: time per usable answer, with the success rate under it. */
+export function usableMetric(results: TestResult[], summaryA: ModelSummary, summaryB: ModelSummary): HeadlineMetric {
+  const aRaw = usableSeconds(results, 'A');
+  const bRaw = usableSeconds(results, 'B');
+  return {
+    key: 'usable',
+    label: 'Idő / használható válasz',
+    hint: 'Minden kérés ideje, a bukottaké is, osztva a sikeres válaszokkal',
+    a: secondsText(aRaw),
+    b: secondsText(bRaw),
+    aNote: `${summaryA.successes}/${summaryA.runs} sikeres`,
+    bNote: `${summaryB.successes}/${summaryB.runs} sikeres`,
+    aRaw,
+    bRaw,
+    higherIsBetter: false,
+    ...decidePaired(aRaw, bRaw, pairedUsable(results)),
+  };
+}
+
 /* --------------------------------------------------------------- wording --- */
 
 /**
@@ -170,6 +248,7 @@ export function factorText(factor: number): string {
 
 const PHRASE: Record<Exclude<MetricKey, 'quality'>, string> = {
   latency: 'rövidebb válaszidő',
+  usable: 'kevesebb idő egy használható válaszig',
   tokens: 'kevesebb token',
   speed: 'gyorsabb generálás',
 };
@@ -275,7 +354,7 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
     {
       key: 'latency',
       label: 'Medián válaszidő',
-      hint: 'Feladatonkénti medián, teljes válaszra',
+      hint: 'Feladatonkénti medián, csak a sikeres kérések',
       a: `${num(median(durA), 2)} mp`,
       b: `${num(median(durB), 2)} mp`,
       aRaw: median(durA),
@@ -283,6 +362,9 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
       higherIsBetter: false,
       ...decidePaired(median(durA), median(durB), pairedComparison(results, (r) => r.durationMs, false)),
     },
+    // Beside the median, not instead of it: the median says how fast a model
+    // is when it answers, this says how long it takes to get an answer at all.
+    usableMetric(results, summaryA, summaryB),
     {
       key: 'tokens',
       label: 'Generált token',
@@ -396,7 +478,14 @@ export function buildVerdict(
 
   const quality = metrics.find((m) => m.key === 'quality')!;
   const tokens = metrics.find((m) => m.key === 'tokens')!;
-  const latency = metrics.find((m) => m.key === 'latency')!;
+  // When one side failed requests the other did not, its median latency
+  // flatters it — the failures are left out. Then the time to a usable answer
+  // is the honest speed claim; with equal success rates the median is.
+  const usable = metrics.find((m) => m.key === 'usable');
+  const sameSuccess = summaryA.successes * summaryB.runs === summaryB.successes * summaryA.runs;
+  const latency =
+    !sameSuccess && usable ? usable : metrics.find((m) => m.key === 'latency')!;
+  const answers = latency.key === 'usable' ? 'ad használható választ' : 'válaszol';
 
   if (quality.winner !== 'tie') {
     const winner = quality.winner === 'A' ? names.A : names.B;
@@ -420,7 +509,7 @@ export function buildVerdict(
     if (latency.meaningful) {
       const winner = latency.winner === 'A' ? names.A : names.B;
       return {
-        headline: `${base}; ${withArticle(winner)} viszont ${fasterText(latency)} válaszol.`,
+        headline: `${base}; ${withArticle(winner)} viszont ${fasterText(latency)} ${answers}.`,
         caveat,
       };
     }
@@ -440,7 +529,7 @@ export function buildVerdict(
   if (latency.meaningful) {
     const winner = latency.winner === 'A' ? names.A : names.B;
     return {
-      headline: `Ugyanaz a pontszám, de ${withArticle(winner)} ${fasterText(latency)} válaszol.`,
+      headline: `Ugyanaz a pontszám, de ${withArticle(winner)} ${fasterText(latency)} ${answers}.`,
       caveat,
     };
   }

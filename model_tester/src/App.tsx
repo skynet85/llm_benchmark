@@ -34,7 +34,7 @@ import {
 import { ALL_TEST_KEYS, BENCHMARK_TESTS, selectTests, skippedTests } from './benchmarks';
 import { createChatCompletion, listModels, resetV0Probe, runSingleTest } from './lib/lmStudioClient';
 import type { Endpoint } from './lib/lmStudioClient';
-import { buildSchedule } from './lib/schedule';
+import { buildRunPlan, buildSchedule } from './lib/schedule';
 import {
   contextCeiling,
   getLoadedSnapshot,
@@ -496,8 +496,13 @@ export default function App() {
     setRanWith({ ...config, A: effective.A, B: effective.B });
 
     // Strictly sequential: two models fighting over the same GPU would poison
-    // every timing measurement on this page.
-    outer: for (const slot of slots) {
+    // every timing measurement on this page. The plan says which model runs
+    // which rounds: A then B, B then A, or alternating round by round so that
+    // a warmed-up GPU does not always favour the same side (lib/schedule.ts).
+    // Every block is a model switch, so every block gets its own load and
+    // warmup.
+    const schedule = buildSchedule(tests, repeats, config.metamorphic === true);
+    outer: for (const { slot, rounds } of buildRunPlan(slots, repeats, config.order ?? 'AB')) {
       if (controller.signal.aborted) break outer;
       const slotConfig = effective[slot];
       const model = slotConfig.model;
@@ -611,7 +616,7 @@ export default function App() {
       // prompt never follow each other. Back-to-back identical prompts share
       // the KV prefix cache, which collapses the 2nd and 3rd repeat's TTFT and
       // quietly turns three samples into one. See lib/schedule.ts.
-      for (const { test, runIndex, round } of buildSchedule(tests, repeats, config.metamorphic === true)) {
+      for (const { test, runIndex, round } of schedule.filter((s) => rounds.includes(s.round))) {
         if (controller.signal.aborted) break outer;
 
         setProgress({

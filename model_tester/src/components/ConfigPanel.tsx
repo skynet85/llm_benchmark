@@ -28,7 +28,7 @@ import {
 import { CATEGORIES } from '../lib/categories';
 import type { LoadedInstance } from '../lib/modelManager';
 import { sameModelBothSlots, slotOf } from '../lib/params';
-import type { BenchmarkTest, LoadConfig, RunConfig, RunStatus, Slot, SlotConfig } from '../types';
+import type { BenchmarkTest, LoadConfig, RunConfig, RunOrder, RunStatus, Slot, SlotConfig } from '../types';
 import { withArticle } from '../lib/hungarian';
 
 const TEST_COUNT = BENCHMARK_TESTS.length;
@@ -1054,7 +1054,33 @@ export default function ConfigPanel({
               disabled={running}
             />
           </div>
-          <div className="flex flex-col gap-2 lg:col-span-10 lg:flex-row lg:gap-6">
+          {!single && (
+            <div className="lg:col-span-3">
+              <label className={labelClass} htmlFor="run-order">
+                Sorrend
+              </label>
+              <select
+                id="run-order"
+                data-testid="run-order"
+                className={`${inputClass} cursor-pointer`}
+                value={config.order ?? 'AB'}
+                disabled={running}
+                onChange={(e) => onChange({ order: e.target.value as RunOrder })}
+              >
+                <option value="AB">A, majd B</option>
+                <option value="BA">B, majd A</option>
+                <option value="ABBA">Váltakozó (A-B-B-A…)</option>
+              </select>
+              <p className="mt-1 text-[0.72rem] leading-snug text-muted">
+                {(config.order ?? 'AB') === 'ABBA'
+                  ? config.repeats < 2
+                    ? 'Egyetlen ismétlésnél nincs mit váltogatni: ez A, majd B.'
+                    : 'Körönként cserél, így a GPU melegedése mindkét modellt egyformán éri. Több modellbetöltéssel jár.'
+                  : 'A második modell mindig a felmelegedett GPU-n fut. Szoros sebességkülönbségnél fordítsd meg, vagy válaszd a váltakozót.'}
+              </p>
+            </div>
+          )}
+          <div className={`flex flex-col gap-2 lg:flex-row lg:gap-6 ${single ? 'lg:col-span-10' : 'lg:col-span-7'}`}>
             <Toggle
               checked={config.useServerStats}
               onChange={(v) => onChange({ useServerStats: v })}

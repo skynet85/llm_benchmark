@@ -31,11 +31,11 @@ import {
 } from './src/benchmarks.js';
 import { createChatCompletion, runSingleTest, type Endpoint } from './src/lib/lmStudioClient.js';
 import { makeExclusive } from './src/lib/modelManager.js';
-import { buildSchedule } from './src/lib/schedule.js';
+import { buildRunPlan, buildSchedule, describeOrder } from './src/lib/schedule.js';
 import { buildRunExport, buildRunView } from './src/lib/runArchive.js';
 import { buildJunitXml } from './src/lib/junit.js';
 import { GATE_PROFILES, parseGateProfile, type GateProfile } from './src/lib/gates.js';
-import type { PrepEntry, RigInfo, RunConfig, Slot, SlotConfig, TestResult } from './src/types.js';
+import type { PrepEntry, RigInfo, RunConfig, RunOrder, Slot, SlotConfig, TestResult } from './src/types.js';
 
 export interface CliOptions {
   url: string;
@@ -45,6 +45,8 @@ export interface CliOptions {
   repeats: number;
   /** Repeats 2, 3, … send the metamorphic variants. */
   metamorphic: boolean;
+  /** Which model runs first, or alternating round by round. */
+  order: RunOrder;
   maxTokens: number;
   context: number;
   temperature: number;
@@ -66,6 +68,8 @@ export const USAGE = `Használat: npm run bench -- --a <modell> [--b <modell>] [
   --tests <készlet>       all | general | qa | quick | kulcs1,kulcs2 (alap: all)
   --repeats <n>           ismétlés tesztenként (alap: 3)
   --metamorphic           a 2., 3. … ismétlés a teszt metamorf változatát kapja (sorrend, mélység, nevek)
+  --order <ab|ba|abba>    futási sorrend: A majd B (alap), B majd A, vagy körönként váltakozva —
+                          az abba kiegyenlíti a GPU melegedését, cserébe több modellbetöltés
   --max-tokens <n>        válaszkeret (alap: 4096)
   --context <n>           kontextushossz betöltéskor (alap: 8192)
   --temperature <x>       (alap: 0)      --seed <n|none> (alap: 42)
@@ -118,7 +122,7 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
     i += 1;
   }
   if (bare.has('help')) throw new UsageError('');
-  const known = ['a', 'b', 'url', 'tests', 'repeats', 'max-tokens', 'context', 'temperature', 'seed', 'gates', 'timeout-ms', 'out'];
+  const known = ['a', 'b', 'url', 'tests', 'repeats', 'max-tokens', 'context', 'temperature', 'seed', 'gates', 'timeout-ms', 'out', 'order'];
   for (const k of flags.keys()) if (!known.includes(k)) throw new UsageError(`Ismeretlen kapcsoló: --${k}`);
   const a = flags.get('a');
   if (!a) throw new UsageError('Az --a <modell> kötelező.');
@@ -134,6 +138,10 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
   };
   const seedRaw = flags.get('seed');
   const gates = flags.get('gates') ? await resolveGates(flags.get('gates')!) : { gate: [], extra: [] };
+  const orderRaw = (flags.get('order') ?? 'ab').toUpperCase();
+  if (orderRaw !== 'AB' && orderRaw !== 'BA' && orderRaw !== 'ABBA') {
+    throw new UsageError(`--order: ab, ba vagy abba, nem „${flags.get('order')}”`);
+  }
   const temperature = Number(flags.get('temperature') ?? 0);
   if (!Number.isFinite(temperature) || temperature < 0) throw new UsageError('--temperature: nemnegatív szám kell');
 
@@ -144,6 +152,7 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
     tests: resolveTests(flags.get('tests') ?? 'all'),
     repeats: int('repeats', 3),
     metamorphic: bare.has('metamorphic'),
+    order: orderRaw,
     maxTokens: int('max-tokens', 4096),
     context: int('context', 8192),
     temperature,
@@ -206,6 +215,7 @@ export async function main(argv: string[], log: (line: string) => void = console
     metamorphic: o.metamorphic,
     useServerStats: true,
     enabledTests: o.tests,
+    order: o.order,
   };
   const endpoint: Endpoint = {
     baseUrl: o.url,
@@ -221,10 +231,13 @@ export async function main(argv: string[], log: (line: string) => void = console
 
   log(
     `${tests.length} feladat × ${o.repeats} ismétlés × ${slots.length} modell = ${schedule.length * slots.length} kérés` +
-      (o.metamorphic ? ` — metamorf ismétlés (${schedule.filter((s) => s.test.variantIndex).length} változatos kérés modellenként)` : ''),
+      (o.metamorphic ? ` — metamorf ismétlés (${schedule.filter((s) => s.test.variantIndex).length} változatos kérés modellenként)` : '') +
+      (slots.length === 2 ? ` — sorrend: ${describeOrder(o.order)}` : ''),
   );
 
-  for (const slot of slots) {
+  // Every block of the plan is a model switch: its own load and warmup.
+  const done: Record<Slot, number> = { A: 0, B: 0 };
+  for (const { slot, rounds } of buildRunPlan(slots, o.repeats, o.order)) {
     const sc = slot === 'A' ? config.A : config.B;
     if (o.exclusive) {
       try {
@@ -257,14 +270,13 @@ export async function main(argv: string[], log: (line: string) => void = console
       prepLog.push({ slot, model: sc.model, unloaded: [], alreadyLoaded: false, failed: true, note: `A bemelegítő kérés hibára futott: ${String(err)}` });
     }
 
-    let done = 0;
-    for (const { test, runIndex, round } of schedule) {
+    for (const { test, runIndex, round } of schedule.filter((s) => rounds.includes(s.round))) {
       const r = await runSingleTest(endpoint, sc, test, slot, runIndex);
       results.push(r);
-      done += 1;
+      done[slot] += 1;
       const v = r.success ? test.validate?.(r.content) : undefined;
       log(
-        `[${slot}] ${String(done).padStart(3)}/${schedule.length} ${test.id}. ${test.title} (${round}. kör${test.variantIndex ? ', változat' : ''}) — ` +
+        `[${slot}] ${String(done[slot]).padStart(3)}/${schedule.length} ${test.id}. ${test.title} (${round}. kör${test.variantIndex ? ', változat' : ''}) — ` +
           (r.success ? `${v?.score ?? '–'}/${v?.maxScore ?? '–'} pont, ${(r.durationMs / 1000).toFixed(1)} mp` : `HIBA: ${r.error}`),
       );
     }
@@ -292,7 +304,11 @@ export async function main(argv: string[], log: (line: string) => void = console
   log('');
   for (const slot of slots) {
     const s = view[slot];
-    log(`${slot} · ${s.model}: ${s.score.earned}/${s.score.possible} pont (${s.score.pct.toFixed(0)}%), ${s.failures} sikertelen kérés`);
+    const usable = s.usableSec == null ? '—' : `${s.usableSec.toFixed(1)} mp`;
+    log(
+      `${slot} · ${s.model}: ${s.score.earned}/${s.score.possible} pont (${s.score.pct.toFixed(0)}%), ` +
+        `${s.failures} sikertelen kérés, ${usable} / használható válasz`,
+    );
     for (const c of view.categories ?? []) {
       const x = c[slot];
       if (x.possible) log(`    ${c.label.padEnd(18)} ${x.earned}/${x.possible}`);

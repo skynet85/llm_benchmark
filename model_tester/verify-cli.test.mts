@@ -359,6 +359,42 @@ await run('a verify-python.py az app és a parancssori futtató exportját is ol
   assert.match(out.stdout, /A · jo: 8\/8 ellenőrzés/);
 });
 
+console.log('\nfutási sorrend és idő a használható válaszig');
+
+await run('a --order abba körönként váltogat, és minden modellváltásnál bemelegít', async () => {
+  const r = await cli(['--a', 'jo', '--b', 'rossz', '--tests', 'qa-sql,qa-coverage', '--repeats', '3', '--order', 'abba']);
+  assert.equal(r.code, 0, r.text);
+  const data = JSON.parse(r.json);
+  assert.equal(data.raw.config.order, 'ABBA');
+  const seq = (data.raw.results as Array<{ slot: string; runIndex: number }>).map((x) => `${x.slot}${x.runIndex + 1}`).join(' ');
+  // A1 | B1 B2 | A2 A3 | B3 — two tests a round.
+  assert.equal(seq, 'A1 A1 B1 B1 B2 B2 A2 A2 A3 A3 B3 B3');
+  const warmups = (data.raw.prepLog as Array<{ note?: string }>).filter((p) => /Bemelegítő/.test(p.note ?? ''));
+  assert.equal(warmups.length, 4, 'négy blokk, négy bemelegítés');
+  assert.match(r.text, /sorrend: váltakozó/);
+  // Every slot still answered every round exactly once per test.
+  for (const s of ['A', 'B']) assert.equal(data.raw.results.filter((x: { slot: string }) => x.slot === s).length, 6);
+});
+
+await run('a --order ba előbb B-t futtatja; ismeretlen sorrend használati hiba', async () => {
+  const r = await cli(['--a', 'jo', '--b', 'rossz', '--tests', 'qa-sql', '--order', 'ba']);
+  const results = JSON.parse(r.json).raw.results as Array<{ slot: string }>;
+  assert.equal(results[0].slot, 'B');
+  assert.equal(results[results.length - 1].slot, 'A');
+  assert.equal((await parseArgs(['--a', 'x'])).order, 'AB');
+  const lines: string[] = [];
+  assert.equal(await main(['--a', 'x', '--order', 'ab-ba'], (l) => lines.push(l)), 2);
+  assert.match(lines.join('\n'), /--order/);
+});
+
+await run('a nézet és a kimenet a használható válaszig mért időt is hordozza', () => {
+  const data = JSON.parse(both.json);
+  // „jo” answers everything; „rossz” answers too (with nonsense): both 100% success.
+  assert.equal(typeof data.run.A.usableSec, 'number');
+  assert.ok(data.run.usable && ['A', 'B', 'tie'].includes(data.run.usable.winner));
+  assert.match(both.text, /\/ használható válasz/);
+});
+
 server.close();
 console.log(failures === 0 ? '\na parancssori futtató és a kapuk hibátlanok\n' : `\n${failures} ellenőrzés bukott el\n`);
 process.exit(failures === 0 ? 0 : 1);

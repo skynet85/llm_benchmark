@@ -9,7 +9,7 @@ import {
   summarise,
   type MetamorphicReport,
 } from './stats';
-import { qualityDecision } from './verdict';
+import { metricCaption, qualityDecision, usableMetric } from './verdict';
 import { CATEGORIES } from './categories';
 import { GATE_PROFILES, evaluateProfile, type GateProfile, type GateStatus, type ProfileStatus } from './gates';
 import { buildRunMeta, suiteFingerprint, type RunPayload, type StoredRun } from './history';
@@ -107,6 +107,12 @@ export interface SlotSummaryView {
   totalDurationSec: number;
   tpsSpreadPct: number;
   medianTtft?: number;
+  /**
+   * Seconds per usable answer: all request time, failed requests included,
+   * over the successful answers. Null when nothing succeeded. Absent on runs
+   * exported before it was recorded — the page then works it out itself.
+   */
+  usableSec?: number | null;
   score: { earned: number; possible: number; pct: number; scoredTests: number; inconsistent: number };
   runtime?: RuntimeInfo;
 }
@@ -136,6 +142,11 @@ export interface RunView {
    * „win” the app itself refuses to claim.
    */
   quality?: { aOnly: number; bOnly: number; p: number; winner: 'A' | 'B' | 'tie'; note?: string };
+  /**
+   * Time to a usable answer, decided the way the app decides it (paired by
+   * task, sign test, 5% floor) — the page has no statistics of its own.
+   */
+  usable?: { winner: 'A' | 'B' | 'tie'; caption: string };
   /**
    * Only the A model ran (B's model is empty). There is no quality comparison,
    * and the published page shows one column — set so the page needs no rule of
@@ -256,6 +267,7 @@ export function buildRunView(args: {
     totalDurationSec: summary.totalDurationSec,
     tpsSpreadPct: summary.tpsSpreadPct,
     medianTtft: summary.medianTtft,
+    usableSec: summary.successes > 0 ? summary.totalDurationSec / summary.successes : null,
     score: {
       earned: score.earned,
       possible: score.possible,
@@ -354,6 +366,10 @@ export function buildRunView(args: {
             winner: decided.winner,
             note: decided.note,
           },
+          usable: (() => {
+            const m = usableMetric(results, summaryA, summaryB);
+            return { winner: m.winner, caption: metricCaption(m, { A: summaryA.model, B: summaryB.model }) };
+          })(),
         }),
     categories: categoryKeys.map((key) => {
       const a = profileA.find((c) => c.category === key);

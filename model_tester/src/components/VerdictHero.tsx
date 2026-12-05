@@ -52,7 +52,7 @@ const VerdictHero = forwardRef<HTMLElement, Props>(function VerdictHero(
 
       {/* An interrupted run compares totals over different tasks: no tiles. */}
       {!input.interrupted && (
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {metrics.map((m) => {
           const aWins = m.winner === 'A';
           const bWins = m.winner === 'B';
@@ -76,6 +76,7 @@ const VerdictHero = forwardRef<HTMLElement, Props>(function VerdictHero(
                   >
                     {m.a}
                   </span>
+                  {m.aNote && <span className="shrink-0 text-[0.72rem] text-muted">{m.aNote}</span>}
                 </div>
                 {!single && (
                 <div className="flex items-baseline gap-2">
@@ -89,6 +90,7 @@ const VerdictHero = forwardRef<HTMLElement, Props>(function VerdictHero(
                   >
                     {m.b}
                   </span>
+                  {m.bNote && <span className="shrink-0 text-[0.72rem] text-muted">{m.bNote}</span>}
                 </div>
                 )}
               </div>
