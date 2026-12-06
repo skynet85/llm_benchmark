@@ -2037,6 +2037,24 @@
           "exhausted": 0
         },
         "warning": "Nem azonos gondolkodási módban mértél: a qwen/qwq-32b 27/27 kérésnél gondolkodott, a qwen/qwen3.8-27b egyszer sem gondolkodott. A token-, az idő- és a pontkülönbség egy része így a beállításból jön, nem a modellből. Kapcsold ki a gondolkodást mindkét oldalon, vagy kapcsold be mindkettőn, és a Max tokent igazítsd hozzá. Üres válasz gondolkodás miatt: a qwen/qwq-32b 3 kérésnél a teljes Max token keretet gondolkodásra fordította, és nem jutott el a válaszig. Ezek 0 pontot értek."
+      },
+      "repro": {
+        "A": {
+          "repeats": 3,
+          "tasks": 9,
+          "identical": 0,
+          "sameScore": 7,
+          "skippedMetamorphic": 0,
+          "text": "bájtra azonos 0/9 feladat · azonos pontszám 7/9"
+        },
+        "B": {
+          "repeats": 3,
+          "tasks": 9,
+          "identical": 9,
+          "sameScore": 9,
+          "skippedMetamorphic": 0,
+          "text": "bájtra azonos 9/9 feladat · azonos pontszám 9/9"
+        }
       }
     }
   ]

@@ -3,6 +3,7 @@ import { paramDifferences } from '../lib/params';
 import { describeMetamorphic, type MetamorphicReport } from '../lib/stats';
 import { num } from '../lib/verdict';
 import { describeOrder } from '../lib/schedule';
+import { describeRepro, type Reproducibility } from '../lib/repro';
 import type { ModelSummary, RunConfig, SlotConfig } from '../types';
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   skipped: string[];
   /** Present on a metamorphic run: whether each slot's scores held across the variants. */
   metamorphic?: { A: MetamorphicReport; B?: MetamorphicReport };
+  /** Present when tests were repeated: how often each model repeated itself. */
+  repro?: { A?: Reproducibility; B?: Reproducibility };
 }
 
 function Field({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
@@ -126,6 +129,7 @@ export default function ReportMeta({
   testCount,
   skipped,
   metamorphic,
+  repro,
 }: Props) {
   const totalRequests = testCount * 2 * Math.max(1, config.repeats);
   const wall = summaryA.totalDurationSec + summaryB.totalDurationSec;
@@ -204,6 +208,34 @@ export default function ReportMeta({
           {config.metamorphic &&
             ' A metamorf jelű teszteknél viszont a 2. ismétléstől más prompt ment ki — ott a szórás a modellé.'}
         </p>
+      )}
+
+      {(repro?.A || repro?.B) && (
+        <div
+          data-testid="repro-note"
+          className="mb-4 rounded-xl border border-slate-800/60 bg-slate-950/40 p-3 text-xs leading-snug text-muted"
+        >
+          <p>
+            <span className="font-medium text-slate-300">Ismételhetőség</span> — ugyanaz a prompt, ugyanaz a
+            gép és beállítás, {Math.max(repro.A?.repeats ?? 0, repro.B?.repeats ?? 0)} kör:
+          </p>
+          <ul className="mt-1.5 space-y-0.5 font-mono">
+            {(['A', 'B'] as const).map((s) => {
+              const r = repro[s];
+              if (!r) return null;
+              const name = s === 'A' ? summaryA.model : summaryB.model;
+              return (
+                <li key={s}>
+                  <span className={s === 'A' ? 'text-indigo-300' : 'text-emerald-300'}>{name}</span>: {describeRepro(r)}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-1.5">
+            Bájtra azonos: a válasz és a gondolatmenet minden körben karakterre ugyanaz. Azonos pontszám: a szöveg
+            eltérhet, a döntés nem. Auditált folyamatnál előbb azt kell eldönteni, melyik a követelmény.
+          </p>
+        </div>
       )}
 
       {config.B.model.trim() !== '' && (

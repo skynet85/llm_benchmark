@@ -344,6 +344,27 @@ no longer measure sampling spread, they measure server-side nondeterminism —
 batching, KV cache, kernel ordering. That is a real number too, just a different
 one, and the report says so on the run header.
 
+**Reproducibility is measured, not assumed.** With two or more repeats the run
+report states, per model, on how many tasks every repeat was
+
+- **byte-identical** — the same answer and the same reasoning, character for
+  character: what "reproducible" means in an audit, and
+- **the same score** — the text may differ, the decision does not: the
+  requirement most business processes can actually meet.
+
+Tasks whose later repeats were metamorphic variants are left out, since those
+are meant to differ. On the 2026-08-20 run — temperature 0, seed 42, one
+machine, three rounds minutes apart — qwen3.8-27b was byte-identical on 9/9
+tasks. qwq-32b on 0/9: its second and third rounds matched each other on every
+task, the first differed on every task, and on two tasks the difference was
+the decision (`python-code` answered in round 1 and failed after;
+`hungarian-suffixes` the other way round) — 7/9 tasks kept their score. Same
+model, same configuration. The line is in the run report („Ismételhetőség”),
+in the run view (`repro`), on the published dashboard and in the CLI output.
+What the tool records — machine, driver, LM Studio and runtime version,
+quantisation, the load parameters LM Studio applied, seed, every raw response —
+makes a run *documented*; whether it is *repeatable* is what this line shows.
+
 ### Choosing which tests to run
 
 Every test has a checkbox, with its point value and rough prompt cost next to it,

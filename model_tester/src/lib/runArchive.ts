@@ -11,6 +11,7 @@ import {
 } from './stats';
 import { metricCaption, qualityDecision, usableMetric } from './verdict';
 import { thinkingProfile, thinkingWarning, type ThinkingProfile } from './thinking';
+import { describeRepro, reproducibility, type Reproducibility } from './repro';
 import { CATEGORIES } from './categories';
 import { GATE_PROFILES, evaluateProfile, type GateProfile, type GateStatus, type ProfileStatus } from './gates';
 import { buildRunMeta, suiteFingerprint, type RunPayload, type StoredRun } from './history';
@@ -156,6 +157,14 @@ export interface RunView {
    * ran in different modes or a model reasoned its token budget away.
    */
   thinking?: { A: ThinkingProfile; B?: ThinkingProfile; warning?: string };
+  /**
+   * How often each model repeated itself: byte-identical tasks and tasks with
+   * the same score across the repeats. `text` is the sentence the app shows.
+   */
+  repro?: {
+    A?: Reproducibility & { text: string };
+    B?: Reproducibility & { text: string };
+  };
   /**
    * Time to a usable answer, decided the way the app decides it (paired by
    * task, sign test, 5% floor) — the page has no statistics of its own.
@@ -389,6 +398,12 @@ export function buildRunView(args: {
             return { winner: m.winner, caption: metricCaption(m, { A: summaryA.model, B: summaryB.model }) };
           })(),
         }),
+    repro: (() => {
+      const withText = (r: Reproducibility | undefined) => (r ? { ...r, text: describeRepro(r) } : undefined);
+      const a = withText(reproducibility(results, aggregates, 'A'));
+      const b = single ? undefined : withText(reproducibility(results, aggregates, 'B'));
+      return { ...(a ? { A: a } : {}), ...(b ? { B: b } : {}) };
+    })(),
     thinking: {
       A: thinkingA,
       ...(thinkingB ? { B: thinkingB } : {}),

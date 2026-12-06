@@ -372,6 +372,8 @@ await run('a --order abba körönként váltogat, és minden modellváltásnál 
   const warmups = (data.raw.prepLog as Array<{ note?: string }>).filter((p) => /Bemelegítő/.test(p.note ?? ''));
   assert.equal(warmups.length, 4, 'négy blokk, négy bemelegítés');
   assert.match(r.text, /sorrend: váltakozó/);
+  // Three rounds of a deterministic fake server: every task repeats itself.
+  assert.match(r.text, /ismételhetőség: bájtra azonos 2\/2 feladat · azonos pontszám 2\/2/);
   // Every slot still answered every round exactly once per test.
   for (const s of ['A', 'B']) assert.equal(data.raw.results.filter((x: { slot: string }) => x.slot === s).length, 6);
 });
@@ -396,6 +398,8 @@ await run('a nézet és a kimenet a használható válaszig mért időt is hordo
   // The quality line counts tasks, not criteria.
   assert.match(both.text, /Minőség: .*\d+:\d+ (eltérő )?feladat/);
   assert.equal(data.run.quality.unit, 'task');
+  // One repeat: nothing to compare, so no reproducibility line.
+  assert.doesNotMatch(both.text, /ismételhetőség/);
 });
 
 server.close();

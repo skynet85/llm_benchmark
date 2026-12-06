@@ -758,6 +758,15 @@ function detailHtml(r){
      +(r.config.metamorphic?' A metamorf jelű teszteknél viszont a 2. ismétléstől más prompt ment ki — ott a szórás a modellé.':'')
      +'</div>';
   }
+  /* Did each model repeat itself? Byte for byte, and in score. */
+  if(r.repro&&(r.repro.A||r.repro.B)){
+    var rp='<div class="notice info repro"><b>Ismételhetőség</b> — ugyanaz a prompt, ugyanaz a gép és beállítás, '
+     +Math.max(r.repro.A?r.repro.A.repeats:0,r.repro.B?r.repro.B.repeats:0)+' kör.';
+    if(r.repro.A)rp+='<br><span class="ca">'+esc(r.A.model)+':</span> '+esc(r.repro.A.text);
+    if(r.repro.B&&!one(r))rp+='<br><span class="cb">'+esc(r.B.model)+':</span> '+esc(r.repro.B.text);
+    h+=rp+'<br><span class="dim">Bájtra azonos: a válasz és a gondolatmenet minden körben karakterre ugyanaz. '
+     +'Azonos pontszám: a szöveg eltérhet, a döntés nem.</span></div>';
+  }
   if(r.metamorphic&&r.config.repeats>1){
     h+='<div class="notice info metamorphic"><b>Metamorf ismétlés.</b> A 2. ismétléstől a metamorf jelű tesztek '
      +'átírt promptot kaptak — más sorrend, más mélység, más tárgynevek —, amelyen a helyes válasz nem változhat. '

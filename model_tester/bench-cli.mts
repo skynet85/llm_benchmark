@@ -309,6 +309,8 @@ export async function main(argv: string[], log: (line: string) => void = console
       `${slot} · ${s.model}: ${s.score.earned}/${s.score.possible} pont (${s.score.pct.toFixed(0)}%), ` +
         `${s.failures} sikertelen kérés, ${usable} / használható válasz`,
     );
+    const rp = view.repro?.[slot];
+    if (rp) log(`    ismételhetőség: ${rp.text}`);
     for (const c of view.categories ?? []) {
       const x = c[slot];
       if (x.possible) log(`    ${c.label.padEnd(18)} ${x.earned}/${x.possible}`);

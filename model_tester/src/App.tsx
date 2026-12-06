@@ -66,6 +66,7 @@ import { buildJunitXml } from './lib/junit';
 import { buildDashboardData, buildDashboardHtml } from './lib/publicDashboard';
 import { detectRig } from './lib/rig';
 import { aggregateAll, metamorphicReport, qualityScore, summarise } from './lib/stats';
+import { reproducibility } from './lib/repro';
 import type {
   LoadConfig,
   Progress,
@@ -1462,7 +1463,7 @@ export default function App() {
                   <AppendixSection
                     id="fuggelek-futas"
                     title="Futási jelentés"
-                    hint="Paraméterek, determinisztikusság, kimaradt feladatok, metamorf ismétlés"
+                    hint="Paraméterek, determinisztikusság, ismételhetőség, kimaradt feladatok, metamorf ismétlés"
                   >
                     <ReportMeta
                       config={ranWith ?? config}
@@ -1479,6 +1480,10 @@ export default function App() {
                             }
                           : undefined
                       }
+                      repro={{
+                        A: reproducibility(results, aggregates, 'A'),
+                        B: reproducibility(results, aggregates, 'B'),
+                      }}
                     />
                   </AppendixSection>
                   <AppendixSection id="fuggelek-gep" title="Gép és futtatókörnyezet" hint="Hardver, LM Studio-futtatókörnyezet modellenként">

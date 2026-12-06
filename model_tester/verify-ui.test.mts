@@ -1576,6 +1576,52 @@ await run('a gondolkodásra elfogyott keretet és az eltérő gondolkodási mód
   hero.done();
 });
 
+console.log('\nismételhetőség');
+
+await run('bájtra azonos és azonos pontszámú feladatok — a metamorf ismétlés kimarad', async () => {
+  const { reproducibility, describeRepro } = await import('./src/lib/repro');
+  const routing = BENCHMARK_TESTS.find((t) => t.key === 'routing')!;
+  const sql = BENCHMARK_TESTS.find((t) => t.key === 'qa-sql')!;
+  const n = BENCHMARK_TESTS.length;
+  // The qwq-32b pattern: round 1 differs on every task, rounds 2 and 3 agree.
+  // On routing the difference is the decision too: round 1 answered, the rest failed.
+  const results = makeResults({ aContent: () => 'x', bContent: () => 'x', aTokens: 100, bTokens: 100, aSeconds: 1, bSeconds: 1 })
+    .map((r) => (r.slot === 'A' && r.runIndex === 0 ? { ...r, content: 'x ', reasoningContent: 'első kör' } : r))
+    .map((r) => (r.slot === 'A' && r.testId === routing.id ? (r.runIndex === 0 ? { ...r, content: GOOD_ROUTING } : { ...r, success: false, content: '' }) : r));
+  const aggs = aggregateAll(results);
+  const a = reproducibility(results, aggs, 'A')!;
+  assert.deepEqual(a, { repeats: 3, tasks: n, identical: 0, sameScore: n - 1, skippedMetamorphic: 0 });
+  const b = reproducibility(results, aggs, 'B')!;
+  assert.deepEqual([b.identical, b.sameScore], [n, n]);
+  assert.equal(describeRepro(a), `bájtra azonos 0/${n} feladat · azonos pontszám ${n - 1}/${n}`);
+  // A metamorphic task's repeats are meant to differ: left out, and said so.
+  const meta = results.map((r) => (r.testId === sql.id && r.runIndex > 0 ? { ...r, variant: r.runIndex } : r));
+  const m = reproducibility(meta, aggregateAll(meta), 'B')!;
+  assert.deepEqual([m.tasks, m.identical, m.skippedMetamorphic], [n - 1, n - 1, 1]);
+  assert.match(describeRepro(m), /1 metamorf feladat kimarad/);
+  // One repeat: nothing to compare.
+  assert.equal(reproducibility(results.filter((r) => r.runIndex === 0), aggs, 'A'), undefined);
+
+  // The run report shows it per model.
+  const { default: ReportMeta } = await import('./src/components/ReportMeta');
+  const view = mount(
+    React.createElement(ReportMeta, {
+      config: cfg({ A: slot({ model: 'alpha', temperature: 0 }), B: slot({ model: 'beta', temperature: 0 }) }),
+      summaryA: summarise(results, 'A', 'alpha'),
+      summaryB: summarise(results, 'B', 'beta'),
+      finishedAt: new Date(),
+      testCount: n,
+      skipped: [],
+      repro: { A: a, B: b },
+    }),
+  );
+  const note = view.container.querySelector('[data-testid="repro-note"]')?.textContent ?? '';
+  assert.match(note, /3 kör/);
+  assert.match(note, new RegExp(`alpha: bájtra azonos 0/${n} feladat · azonos pontszám ${n - 1}/${n}`));
+  assert.match(note, new RegExp(`beta: bájtra azonos ${n}/${n}`));
+  view.done();
+});
+
 console.log(
   failures === 0
     ? '\nminden ellenőrzés lefutott hibátlanul\n'

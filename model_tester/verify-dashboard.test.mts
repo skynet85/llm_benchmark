@@ -657,6 +657,28 @@ await run('a gondolkodási mód eltérése és a feladatszintű döntés a néze
   dom2.window.close();
 });
 
+await run('az ismételhetőség a nézetben és a részletes oldalon is ott van', async () => {
+  const config = cfg();
+  const res = results(config, 3).map((r) => (r.slot === 'A' && r.runIndex === 0 ? { ...r, content: r.content + ' ' } : r));
+  const v = buildRunView({ id: 'repro-1', finishedAt: new Date('2026-12-06T09:00:00Z'), config, results: res, prepLog: [], rig: null });
+  const tasks = v.tests.length;
+  assert.equal(v.repro?.A?.identical, 0);
+  assert.equal(v.repro?.B?.identical, tasks);
+  assert.match(v.repro?.A?.text ?? '', new RegExp(`^bájtra azonos 0/${tasks} feladat`));
+  const dom = await openFirst(buildDashboardData([v]));
+  const note = dom.window.document.querySelector('.notice.repro')?.textContent ?? '';
+  assert.match(note, /Ismételhetőség — ugyanaz a prompt.*3 kör/);
+  assert.match(note, new RegExp(`alpha: bájtra azonos 0/${tasks}`));
+  assert.match(note, new RegExp(`beta: bájtra azonos ${tasks}/${tasks}`));
+  dom.window.close();
+  // Older views have no such field and no such notice.
+  const old = JSON.parse(JSON.stringify(v));
+  delete old.repro;
+  const dom2 = await openFirst(buildDashboardData([old]));
+  assert.equal(dom2.window.document.querySelector('.notice.repro'), null);
+  dom2.window.close();
+});
+
 console.log(
   failures === 0 ? '\na dashboard és az archívum hibátlan\n' : `\n${failures} ellenőrzés bukott el\n`,
 );
