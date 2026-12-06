@@ -393,6 +393,9 @@ await run('a nézet és a kimenet a használható válaszig mért időt is hordo
   assert.equal(typeof data.run.A.usableSec, 'number');
   assert.ok(data.run.usable && ['A', 'B', 'tie'].includes(data.run.usable.winner));
   assert.match(both.text, /\/ használható válasz/);
+  // The quality line counts tasks, not criteria.
+  assert.match(both.text, /Minőség: .*\d+:\d+ (eltérő )?feladat/);
+  assert.equal(data.run.quality.unit, 'task');
 });
 
 server.close();

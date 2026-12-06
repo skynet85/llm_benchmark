@@ -339,6 +339,11 @@ export default function SummaryCard({
         <span className="w-1.5 shrink-0 rounded-full bg-amber-400" />
         <div className="min-w-0">
           <p className="text-lg font-semibold leading-snug text-slate-50">{verdict.headline}</p>
+          {verdict.warning && (
+            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm leading-snug text-amber-200">
+              {verdict.warning}
+            </p>
+          )}
           <p className="mt-1.5 text-xs leading-snug text-muted">{verdict.caveat}</p>
         </div>
       </div>

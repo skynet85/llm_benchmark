@@ -4,12 +4,13 @@ import {
   categoryProfile,
   describeMetamorphic,
   metamorphicReport,
-  pairedCriteria,
+  pairedTasks,
   qualityScore,
   summarise,
   type MetamorphicReport,
 } from './stats';
 import { metricCaption, qualityDecision, usableMetric } from './verdict';
+import { thinkingProfile, thinkingWarning, type ThinkingProfile } from './thinking';
 import { CATEGORIES } from './categories';
 import { GATE_PROFILES, evaluateProfile, type GateProfile, type GateStatus, type ProfileStatus } from './gates';
 import { buildRunMeta, suiteFingerprint, type RunPayload, type StoredRun } from './history';
@@ -136,12 +137,25 @@ export interface RunView {
   prepLog: PrepEntry[];
   note?: string;
   /**
-   * The criterion-level comparison behind the quality headline. The published
-   * page has no statistics of its own, so whether a quality gap is a result or
-   * noise has to arrive decided — otherwise the page highlights a one-point
-   * „win” the app itself refuses to claim.
+   * The comparison behind the quality headline. The published page has no
+   * statistics of its own, so whether a quality gap is a result or noise has
+   * to arrive decided — otherwise the page highlights a one-point „win” the
+   * app itself refuses to claim. `unit: 'task'` since 2026-12: aOnly/bOnly
+   * count tasks. Older views counted criteria and carry no unit.
    */
-  quality?: { aOnly: number; bOnly: number; p: number; winner: 'A' | 'B' | 'tie'; note?: string };
+  quality?: {
+    aOnly: number;
+    bOnly: number;
+    p: number;
+    winner: 'A' | 'B' | 'tie';
+    note?: string;
+    unit?: 'task';
+  };
+  /**
+   * How each side used thinking, and the warning the app shows when the two
+   * ran in different modes or a model reasoned its token budget away.
+   */
+  thinking?: { A: ThinkingProfile; B?: ThinkingProfile; warning?: string };
   /**
    * Time to a usable answer, decided the way the app decides it (paired by
    * task, sign test, 5% floor) — the page has no statistics of its own.
@@ -304,7 +318,10 @@ export function buildRunView(args: {
   });
 
   const differences = single ? [] : paramDifferences(config.A, config.B);
-  const pairs = pairedCriteria(aggregates);
+  const pairs = pairedTasks(aggregates);
+  const thinkingA = thinkingProfile(results, 'A');
+  const thinkingB = single ? undefined : thinkingProfile(results, 'B');
+  const thinkingNote = thinkingWarning(thinkingA, thinkingB, { A: summaryA.model, B: summaryB.model });
   const decided = qualityDecision(scoreA.earned, scoreB.earned, pairs);
   const profileA = categoryProfile(aggregates, 'A');
   const profileB = categoryProfile(aggregates, 'B');
@@ -365,12 +382,18 @@ export function buildRunView(args: {
             p: decided.discordant?.p ?? 1,
             winner: decided.winner,
             note: decided.note,
+            unit: 'task' as const,
           },
           usable: (() => {
             const m = usableMetric(results, summaryA, summaryB);
             return { winner: m.winner, caption: metricCaption(m, { A: summaryA.model, B: summaryB.model }) };
           })(),
         }),
+    thinking: {
+      A: thinkingA,
+      ...(thinkingB ? { B: thinkingB } : {}),
+      ...(thinkingNote ? { warning: thinkingNote } : {}),
+    },
     categories: categoryKeys.map((key) => {
       const a = profileA.find((c) => c.category === key);
       const b = profileB.find((c) => c.category === key);

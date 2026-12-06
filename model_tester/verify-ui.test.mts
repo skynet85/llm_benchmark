@@ -55,6 +55,11 @@ const { buildVerdict, headlineMetrics } = await import('./src/lib/verdict');
 const { exportPng, pickPixelRatio } = await import('./src/lib/exporters');
 const { default: SummaryCard } = await import('./src/components/SummaryCard');
 const { aggregateAll, signTestP, summarise } = await import('./src/lib/stats');
+/** Reference answers that score full marks on two many-criteria tasks. */
+const GOOD_ROUTING = '1. SZÁMLÁZÁS\n2. SZÁLLÍTÁS\n3. GARANCIA\n4. RENDELÉS MÓDOSÍTÁS\n5. PANASZ\n6. NINCS';
+const { sqlKey: sqlKeyOf } = await import('./src/benchmarks');
+const sqlKeyAnswer = () => sqlKeyOf().map((n, i) => `${i + 1}. ${n}`).join('\n');
+
 
 type RunConfig = import('./src/types').RunConfig;
 type SlotConfig = import('./src/types').SlotConfig;
@@ -446,10 +451,10 @@ await run('ha az egyik modell egyszer sem válaszolt, nincs verdikt', () => {
   assert.match(v.headline, /beta/);
 });
 
-await run('kevés eltérő szempontból nem lesz minőségi győztes — előjelpróba', () => {
+await run('kevés eltérő feladatból nem lesz minőségi győztes — előjelpróba', () => {
   // A answers the arithmetic test (4 criteria), B answers nothing: a 4-point gap
-  // on 4 discordant criteria. Exact two-sided sign test: p = 0.125 — not shown
-  // as a win, and the reason is named instead of the timing-noise wording.
+  // on one discordant task. Exact two-sided sign test: p = 1 — not shown as a
+  // win, and the reason is named instead of the timing-noise wording.
   const results = makeResults({
     aContent: (t) => (t.key === 'arithmetic' ? '50, 18, 60' : 'x'),
     bContent: () => 'x',
@@ -462,8 +467,9 @@ await run('kevés eltérő szempontból nem lesz minőségi győztes — előjel
   const quality = s.metrics.find((m) => m.key === 'quality')!;
   assert.notEqual(quality.aRaw, quality.bRaw, 'a pontszám különbözik');
   assert.equal(quality.winner, 'tie');
-  assert.equal(quality.discordant?.aOnly, 4);
-  assert.match(quality.note ?? '', /4 eltérő szemponton/);
+  assert.equal(quality.discordant?.aOnly, 1);
+  assert.equal(quality.discordant?.bOnly, 0);
+  assert.match(quality.note ?? '', /1 feladaton tér el \(1:0\)/);
   const v = buildVerdict(s.metrics, { A: 'alpha', B: 'beta' }, s);
   assert.doesNotMatch(v.headline, /vezet/);
   assert.match(v.headline, /nem állítható/);
@@ -478,9 +484,10 @@ await run('az előjelpróba a tankönyvi értékeket adja', () => {
 });
 
 await run('a pontszám minden esetben megelőzi a sebességet', () => {
-  // A answers correctly everywhere; B returns junk — but B is far cheaper.
+  // A answers six tasks correctly — enough tasks for the sign test (p =
+  // 0.031); B returns junk — but B is far cheaper.
   const results = makeResults({
-    aContent: (t) => (t.validate ? goodAnswer(t.key) : 'x'),
+    aContent: (t) => (t.validate ? richAnswer(t.key) : 'x'),
     bContent: () => 'ez nem válasz',
     aTokens: 900,
     bTokens: 50,
@@ -493,6 +500,13 @@ await run('a pontszám minden esetben megelőzi a sebességet', () => {
   const v = buildVerdict(s.metrics, { A: 'alpha', B: 'beta' }, s);
   assert.match(v.headline, /^Minőségben az alpha vezet/);
 });
+
+/** goodAnswer, plus two more tasks: six in all, enough for a task-level win. */
+function richAnswer(key: string): string {
+  if (key === 'routing') return GOOD_ROUTING;
+  if (key === 'qa-sql') return sqlKeyAnswer();
+  return goodAnswer(key);
+}
 
 /** A correct-enough answer per test, so one side can actually score. */
 function goodAnswer(key: string): string {
@@ -1482,6 +1496,84 @@ await run('egymodelles kártya és táblák: nincs „vs”, nincs B oszlop', as
   const cats = mount(React.createElement(CategoryProfile, { aggregates: s.aggregates, modelA: 'alpha', modelB: '', single: true }));
   assert.equal(cats.container.querySelectorAll('.bg-emerald-500\\/35').length, 0);
   cats.done();
+});
+
+console.log('\nbukott kérések, gondolkodó mód, feladatszintű minőségi döntés');
+
+/** A's routing answers: the whole budget spent thinking, nothing returned. */
+function exhaustedOnRouting(): TestResult[] {
+  const routing = BENCHMARK_TESTS.find((t) => t.key === 'routing')!;
+  return makeResults({
+    aContent: () => 'x',
+    bContent: (t) => (t.key === 'routing' ? GOOD_ROUTING : 'x'),
+    aTokens: 200,
+    bTokens: 200,
+    aSeconds: 2,
+    bSeconds: 2,
+  }).map((r) =>
+    r.slot === 'A' && r.testId === routing.id
+      ? { ...r, success: false, content: '', finishReason: 'length', reasoningContent: 'Gondolkodom…', completionTokens: 4096 }
+      : r,
+  );
+}
+
+await run('egy elbukott feladat nem dönti el a minőséget, akárhány szempontja van', async () => {
+  // The 2026-08-20 run in miniature: one task's empty answers zeroed seven
+  // criteria at once, and the criterion-level sign test called it (7:0, p =
+  // 0.016). Counted by task it is one task — no claim.
+  const { pairedCriteria } = await import('./src/lib/stats');
+  const s = scenario(exhaustedOnRouting());
+  const crit = pairedCriteria(s.aggregates);
+  assert.ok(crit.bOnly >= 7 && signTestP(crit.aOnly, crit.bOnly) < 0.05, 'szempontszinten még „kimutatható” lenne');
+  const quality = s.metrics.find((m) => m.key === 'quality')!;
+  assert.notEqual(quality.aRaw, quality.bRaw);
+  assert.equal(quality.winner, 'tie');
+  assert.deepEqual([quality.discordant?.aOnly, quality.discordant?.bOnly], [0, 1]);
+  const v = buildVerdict(s.metrics, { A: 'alpha', B: 'beta' }, s);
+  assert.match(v.headline, /1 feladaton múlik \(0:1\)/);
+  assert.doesNotMatch(v.headline, /vezet/);
+});
+
+await run('a bukott kérés tokenje is beleszámít az összegbe és a párosításba', async () => {
+  const { pairedComparison } = await import('./src/lib/verdict');
+  const results = exhaustedOnRouting();
+  const runs = BENCHMARK_TESTS.length * 3;
+  assert.equal(summarise(results, 'A', 'alpha').totalCompletionTokens, (runs - 3) * 200 + 3 * 4096);
+  assert.equal(summarise(results, 'B', 'beta').totalCompletionTokens, runs * 200);
+  const all = pairedComparison(results, (r) => r.completionTokens, false, true)!;
+  assert.equal(all.n, BENCHMARK_TESTS.length, 'a bukott feladat is párba kerül');
+  assert.equal(all.losses, 1);
+  const answered = pairedComparison(results, (r) => r.completionTokens, false)!;
+  assert.equal(answered.n, BENCHMARK_TESTS.length - 1, 'a válaszidő-típusú párosítás továbbra is csak a sikereseket nézi');
+  const s = scenario(results);
+  assert.match(s.metrics.find((m) => m.key === 'tokens')!.hint ?? '', /bukottaké is/);
+});
+
+await run('a gondolkodásra elfogyott keretet és az eltérő gondolkodási módot is kimondja', async () => {
+  const { thinkingProfile, thinkingWarning } = await import('./src/lib/thinking');
+  // Exhausted budget, same (non-thinking) mode otherwise: the empty answers are named.
+  const s = scenario(exhaustedOnRouting());
+  assert.deepEqual(thinkingProfile(s.results, 'A'), { runs: BENCHMARK_TESTS.length * 3, thinking: 3, exhausted: 3 });
+  const v = buildVerdict(s.metrics, { A: 'alpha', B: 'beta' }, s);
+  assert.match(v.warning ?? '', /az alpha 3 kérésnél a teljes Max token keretet gondolkodásra fordította/);
+  assert.doesNotMatch(v.warning ?? '', /Nem azonos/);
+  // A thinks everywhere, B nowhere: not the same measurement.
+  const mixed = makeResults({ aContent: () => 'x', bContent: () => 'x', aTokens: 900, bTokens: 90, aSeconds: 9, bSeconds: 1 })
+    .map((r) => (r.slot === 'A' ? { ...r, reasoningTokens: 700 } : r));
+  const ms = scenario(mixed);
+  const mv = buildVerdict(ms.metrics, { A: 'alpha', B: 'beta' }, ms);
+  const n = BENCHMARK_TESTS.length * 3;
+  assert.match(mv.warning ?? '', new RegExp(`Nem azonos gondolkodási módban mértél: az alpha ${n}/${n} kérésnél gondolkodott, a beta egyszer sem`));
+  // Both think: nothing to warn about.
+  const both = mixed.map((r) => ({ ...r, reasoningTokens: 700 }));
+  const bs = scenario(both);
+  assert.equal(buildVerdict(bs.metrics, { A: 'alpha', B: 'beta' }, bs).warning, undefined);
+  // A single-model run only hears about its own empty answers.
+  assert.equal(thinkingWarning({ runs: 3, thinking: 3, exhausted: 0 }, undefined, { A: 'alpha', B: '' }), undefined);
+  // And the warning is on screen, not in small print.
+  const hero = mount(React.createElement(VerdictHero, { input: ms, modelA: 'alpha', modelB: 'beta' }));
+  assert.match(hero.container.querySelector('[data-testid="verdict-warning"]')?.textContent ?? '', /Nem azonos gondolkodási/);
+  hero.done();
 });
 
 console.log(

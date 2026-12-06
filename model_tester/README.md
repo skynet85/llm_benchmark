@@ -92,7 +92,7 @@ npm run bench -- --a <model> [--b <model>] [--gates tester]   # headless run, se
   build checks it; this does.
 - **`verify-ui.test.mts`** — jsdom. Whether linked slots stay in step, whether
   the verdict refuses to claim a difference inside the noise — timings by their
-  spread, quality by a sign test on the criteria —, whether a partial run is
+  spread, quality by a sign test on the tasks —, whether a partial run is
   labelled on the card, whether the card exports at exactly the width it was
   designed for, and whether a request the server never answers times out
   instead of hanging the run.
@@ -384,6 +384,25 @@ looks like data.
 reasoning models spend the entire token budget thinking and return nothing,
 which measures your `max_tokens` setting rather than the model.
 
+**Thinking mode is part of the configuration, and the report says how each
+side used it.** A model that reasons before answering and one that does not are
+not measured on the same thing: one spends thousands of tokens, the other
+answers at once, and part of the token, time and even score gap is the setting,
+not the model. The tool does not switch thinking on or off — there is no
+setting for it that every model family honours — but it records, per request,
+whether reasoning came back, and the verdict carries an amber warning when:
+
+- one side thought on most of its requests and the other did not
+  ("Nem azonos gondolkodási módban mértél…"), or
+- a model reasoned until the **Max token** limit and never answered — those
+  requests are named, and they score 0.
+
+On the 2026-08-20 run qwq-32b thought on all 27 requests, qwen3.8-27b on none,
+and all three of qwq's failures were exactly this: 4096 tokens of reasoning, no
+answer. For a comparison, switch thinking off on both sides, or on for both
+with a token budget sized for it. The warning is also in the run view
+(`thinking`), on the published dashboard and in the CLI output.
+
 **Gaming must cost something.** A check a single fixed answer can satisfy
 measures nothing. Every test that could be won by one fixed behaviour carries a
 control that punishes it:
@@ -648,6 +667,17 @@ task one side never answered counts as a win for the side that did, but stays
 out of the ratio. When the two sides' success rates differ, the verdict
 sentence speaks about the time to a usable answer, not the median.
 
+**Generated tokens count every request, the failed ones included.** A model
+that reasons until the limit and returns nothing spent those tokens all the
+same; counting only the answers made the costliest failure look free. On the
+2026-08-20 run that hid 12 288 of qwq-32b's tokens: 37 432 in all, not 25 144.
+The paired token comparison counts failed requests too. The rule behind all of
+this: an aggregate filtered to successful requests describes the model *when it
+works* — fine for the median latency and the throughput, which say exactly
+that, wrong for anything that is meant to say what a run cost or how good it
+was. Score (a failed request is 0 points), time to a usable answer and tokens
+therefore count every request.
+
 ### Repeats and noise
 
 Each test runs **3 times per model** by default, and the charts show the
@@ -678,11 +708,12 @@ regenerate exactly what was asked.
 category — format, data, language, safety, grounding, code, QA — for both
 models, so a total cannot hide that one model wins on QA and loses on safety.
 
-**Quality is decided by a sign test, not by the point gap.** Two models are
-compared criterion by criterion on the same answers; only the criteria one model
-passed and the other failed count, and a lead is claimed only when an exact
-two-sided sign test gives p < 0.05. Otherwise the report says how many
-criteria the gap rests on and that this is not enough to call a winner.
+**Quality is decided by a sign test on tasks, not by the point gap.** Two
+models are compared task by task on their median run; only the tasks one model
+scored higher on count, and a lead is claimed only when an exact two-sided sign
+test gives p < 0.05. Otherwise the report says how many tasks the gap rests on
+and that this is not enough to call a winner. Until 2026-12 the test ran on
+criteria — see the summary-card section for why that was wrong.
 
 **Quality gates** turn a run into a GO / NO-GO / NEM DÖNTHETŐ per use case:
 
@@ -966,14 +997,22 @@ Three constraints follow, and they drive the whole layout:
    result. A gap that fails either test is still drawn, labelled either "a
    szóráson belül" or "túl kicsi állításnak".
 
-   Quality has no run-to-run spread — its uncertainty is *which criteria
-   happened to be asked* — so it gets its own test. The criteria are paired
+   Quality has no run-to-run spread — its uncertainty is *which tasks
+   happened to be asked* — so it gets its own test. The tasks are paired
    across the two slots, and only the ones that split them count: a quality
    lead is claimed only when an exact two-sided sign test on those gives
-   p < 0.05 *and* points the same way as the score. Four criteria for one side
-   and one for the other is p = 0.375 — it looks decisive and is not. The card
-   then says how many criteria the gap rests on, and the verdict sentence says
-   the gap is not enough to rank the two.
+   p < 0.05 *and* points the same way as the score. Four tasks for one side
+   and one for the other is p = 0.375 — it looks decisive and is not; it takes
+   six tasks to none. The card then says how many tasks the gap rests on, and
+   the verdict sentence says the gap is not enough to rank the two.
+
+   The unit used to be the criterion, and criteria are not independent: one
+   empty answer zeroes every criterion of its task at once. On the 2026-08-20
+   run qwq-32b returned nothing on `python-code` (its reasoning used up the
+   token budget), which counted as seven criteria against it; the criteria
+   split 8:1, p = 0.039, and the report declared qwen3.8-27b the better model.
+   By task it is 2:1 — one task decided it, and that is not a result. Views
+   built since carry `quality.unit: "task"`; older exports counted criteria.
 
 Below the numbers sits the test matrix in two columns, then one generated
 verdict sentence. The verdict is a pure function of the run (`src/lib/verdict.ts`)

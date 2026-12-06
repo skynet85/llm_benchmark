@@ -80,7 +80,7 @@
         "failures": 3,
         "tokensPerSecond": 66.79607632555816,
         "medianDurationSec": 9.877,
-        "totalCompletionTokens": 25144,
+        "totalCompletionTokens": 37432,
         "totalDurationSec": 576.616600000143,
         "tpsSpreadPct": 3.313314472755396,
         "medianTtft": 0.021539000000000003,
@@ -2024,6 +2024,19 @@
       "usable": {
         "winner": "B",
         "caption": "qwen/qwen3.8-27b: 16-szor kevesebb idő egy használható válaszig · 9/9 feladaton"
+      },
+      "thinking": {
+        "A": {
+          "runs": 27,
+          "thinking": 27,
+          "exhausted": 3
+        },
+        "B": {
+          "runs": 27,
+          "thinking": 0,
+          "exhausted": 0
+        },
+        "warning": "Nem azonos gondolkodási módban mértél: a qwen/qwq-32b 27/27 kérésnél gondolkodott, a qwen/qwen3.8-27b egyszer sem gondolkodott. A token-, az idő- és a pontkülönbség egy része így a beállításból jön, nem a modellből. Kapcsold ki a gondolkodást mindkét oldalon, vagy kapcsold be mindkettőn, és a Max tokent igazítsd hozzá. Üres válasz gondolkodás miatt: a qwen/qwq-32b 3 kérésnél a teljes Max token keretet gondolkodásra fordította, és nem jutott el a válaszig. Ezek 0 pontot értek."
       }
     }
   ]

@@ -1,13 +1,14 @@
 import {
   QUALITY_SIGNIFICANCE,
   median,
-  pairedCriteria,
+  pairedTasks,
   qualityScore,
   signTestP,
   type TestAggregate,
 } from './stats';
 import type { ModelSummary, Slot, TestResult } from '../types';
 import { withArticle } from './hungarian';
+import { thinkingProfile, thinkingWarning } from './thinking';
 
 /**
  * The numbers the one-pager leads with, and the sentence underneath them.
@@ -57,7 +58,7 @@ export interface HeadlineMetric {
    * criteria happened to be asked — so it explains itself here.
    */
   note?: string;
-  /** Quality only: the criteria that split the two models, and the sign test on them. */
+  /** Quality only: the tasks that split the two models, and the sign test on them. */
   discordant?: { aOnly: number; bOnly: number; p: number };
   /** Speed, latency and tokens: the paired, test-by-test comparison behind the call. */
   paired?: PairedComparison;
@@ -88,10 +89,15 @@ export interface PairedComparison {
 /** Below this, a paired ratio is called equal even when it is consistent. */
 const MIN_PAIRED_RATIO = 1.05;
 
-function perTestMedians(results: TestResult[], slot: Slot, pick: (r: TestResult) => number) {
+function perTestMedians(
+  results: TestResult[],
+  slot: Slot,
+  pick: (r: TestResult) => number,
+  includeFailed = false,
+) {
   const byTest = new Map<number, number[]>();
   for (const r of results) {
-    if (r.slot !== slot || !r.success) continue;
+    if (r.slot !== slot || (!r.success && !includeFailed)) continue;
     const v = pick(r);
     if (!Number.isFinite(v) || v <= 0) continue;
     byTest.set(r.testId, [...(byTest.get(r.testId) ?? []), v]);
@@ -103,9 +109,11 @@ export function pairedComparison(
   results: TestResult[],
   pick: (r: TestResult) => number,
   higherIsBetter: boolean,
+  /** Count failed requests too — for what a request cost, not what an answer took. */
+  includeFailed = false,
 ): PairedComparison | undefined {
-  const a = perTestMedians(results, 'A', pick);
-  const b = perTestMedians(results, 'B', pick);
+  const a = perTestMedians(results, 'A', pick, includeFailed);
+  const b = perTestMedians(results, 'B', pick, includeFailed);
   const logs: number[] = [];
   let wins = 0;
   let losses = 0;
@@ -268,7 +276,7 @@ export function metricCaption(m: HeadlineMetric, names: { A: string; B: string }
   if (m.key === 'quality') {
     const d = m.discordant;
     return d
-      ? `${name}: ${m.winner === 'A' ? d.aOnly : d.bOnly}:${m.winner === 'A' ? d.bOnly : d.aOnly} eltérő szempont`
+      ? `${name}: ${m.winner === 'A' ? d.aOnly : d.bOnly}:${m.winner === 'A' ? d.bOnly : d.aOnly} eltérő feladat`
       : `${name} javára`;
   }
   const p = m.paired!;
@@ -315,7 +323,7 @@ export function qualityDecision(
     discordant,
     note: meaningful
       ? undefined
-      : `${n} eltérő szemponton múlik (${pairs.aOnly}:${pairs.bOnly}) — nem kimutatható`,
+      : `${n} feladaton tér el (${pairs.aOnly}:${pairs.bOnly}) — nem kimutatható`,
   };
 }
 
@@ -327,7 +335,7 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
 
   const scoreA = qualityScore(aggregates, 'A');
   const scoreB = qualityScore(aggregates, 'B');
-  const pairs = pairedCriteria(aggregates);
+  const pairs = pairedTasks(aggregates);
 
   const durA = okA.map((r) => r.durationMs / 1000);
   const durB = okB.map((r) => r.durationMs / 1000);
@@ -342,11 +350,13 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
       aRaw: scoreA.pct,
       bRaw: scoreB.pct,
       higherIsBetter: true,
-      // Points are counted, not sampled — but the criteria they come from are
-      // a sample of what could have been asked. A gap is claimed only when the
-      // criteria that split the two models lean one way beyond chance (exact
+      // Points are counted, not sampled — but the tasks they come from are a
+      // sample of what could have been asked. A gap is claimed only when the
+      // tasks that split the two models lean one way beyond chance (exact
       // sign test) and in the same direction as the points. Before the
-      // 2026-11 QA review any one-point gap was printed as a win.
+      // 2026-11 QA review any one-point gap was printed as a win; until
+      // 2026-12 the test ran on criteria, and one empty answer — which zeroes
+      // every criterion of its task at once — could carry it alone.
       ...qualityDecision(scoreA.earned, scoreB.earned, pairs),
       gapPct: scoreB.pct > 0 ? Math.abs(((scoreA.pct - scoreB.pct) / scoreB.pct) * 100) : 0,
       noisePct: 0,
@@ -368,7 +378,7 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
     {
       key: 'tokens',
       label: 'Generált token',
-      hint: 'A teljes futás alatt, gondolkodással együtt',
+      hint: 'Minden kérésé, a bukottaké is, gondolkodással együtt',
       a: num(summaryA.totalCompletionTokens),
       b: num(summaryB.totalCompletionTokens),
       aRaw: summaryA.totalCompletionTokens,
@@ -377,7 +387,7 @@ export function headlineMetrics(input: HeadlineInput): HeadlineMetric[] {
       ...decidePaired(
         summaryA.totalCompletionTokens,
         summaryB.totalCompletionTokens,
-        pairedComparison(results, (r) => r.completionTokens, false),
+        pairedComparison(results, (r) => r.completionTokens, false, true),
       ),
     },
     {
@@ -405,6 +415,12 @@ export interface Verdict {
   headline: string;
   /** The caveat that stops it being read as a ranking. */
   caveat: string;
+  /**
+   * Something about how the run was set up that changes what the numbers
+   * mean — the two sides thought in different modes, or a model reasoned its
+   * whole token budget away. Shown beside the headline, not in small print.
+   */
+  warning?: string;
 }
 
 /**
@@ -428,6 +444,21 @@ function fasterText(m: HeadlineMetric): string {
 }
 
 export function buildVerdict(
+  metrics: HeadlineMetric[],
+  names: { A: string; B: string },
+  input: HeadlineInput,
+): Verdict {
+  const verdict = verdictText(metrics, names, input);
+  if (input.interrupted) return verdict;
+  const warning = thinkingWarning(
+    thinkingProfile(input.results, 'A'),
+    input.single ? undefined : thinkingProfile(input.results, 'B'),
+    names,
+  );
+  return warning ? { ...verdict, warning } : verdict;
+}
+
+function verdictText(
   metrics: HeadlineMetric[],
   names: { A: string; B: string },
   input: HeadlineInput,
@@ -495,13 +526,13 @@ export function buildVerdict(
     };
   }
 
-  // Different scores, but too few criteria split the models to call it. Say so
+  // Different scores, but too few tasks split the models to call it. Say so
   // in as many words — "same score" would be false, "X leads" unsupported.
   if (quality.aRaw !== quality.bRaw) {
     const d = quality.discordant!;
     const base =
-      `A pontkülönbség (${quality.a} vs ${quality.b}) ${d.aOnly + d.bOnly} eltérő szemponton ` +
-      'múlik — ennyiből nem állítható, hogy az egyik jobb';
+      `A pontkülönbség (${quality.a} vs ${quality.b}) ${d.aOnly + d.bOnly} feladaton múlik ` +
+      `(${d.aOnly}:${d.bOnly}) — ennyiből nem állítható, hogy az egyik jobb`;
     if (tokens.meaningful) {
       const winner = tokens.winner === 'A' ? names.A : names.B;
       return { headline: `${base}; ${withArticle(winner)} viszont ${ratioText(tokens)} tokenből jut oda.`, caveat };

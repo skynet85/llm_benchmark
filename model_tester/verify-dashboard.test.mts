@@ -423,7 +423,7 @@ await run('a részletes nézet kirajzolja a minőségkapukat', async () => {
 await run('a nem kimutatható minőségi különbséget a csempe nem emeli ki', async () => {
   // Same run, but the decision says „tie”: the tile must not colour a side.
   const tied = JSON.parse(JSON.stringify(data));
-  for (const r of tied.runs) r.quality = { aOnly: 3, bOnly: 1, p: 0.625, winner: 'tie', note: '4 eltérő szemponton múlik (3:1) — nem kimutatható' };
+  for (const r of tied.runs) r.quality = { aOnly: 3, bOnly: 1, p: 0.625, winner: 'tie', note: '4 feladaton tér el (3:1) — nem kimutatható' };
   const dom = await openFirst(tied);
   const tile = [...dom.window.document.querySelectorAll('.tile')].find((t) => /Minőség/.test(t.textContent ?? ''))!;
   assert.equal(tile.querySelectorAll('.ca, .cb').length, 0, 'egyik oldal sem lehet kiemelve');
@@ -629,6 +629,31 @@ await run('a részletes nézet mutatja a használható válaszig mért időt, a 
   delete old.usable;
   const dom2 = await openFirst(buildDashboardData([old]));
   assert.match(dom2.window.document.querySelector('#app')!.textContent ?? '', /Idő \/ használható válasz/);
+  dom2.window.close();
+});
+
+await run('a gondolkodási mód eltérése és a feladatszintű döntés a nézetben és az oldalon is ott van', async () => {
+  // The fixture's B reasons on every request, A never: not the same measurement.
+  const config = cfg();
+  const v = buildRunView({ id: 'think-1', finishedAt: new Date('2026-12-06T09:00:00Z'), config, results: results(config, 3), prepLog: [], rig: null });
+  assert.equal(v.quality?.unit, 'task');
+  assert.equal(v.thinking?.B?.thinking, v.thinking?.B?.runs);
+  assert.equal(v.thinking?.A.thinking, 0);
+  assert.match(v.thinking?.warning ?? '', /Nem azonos gondolkodási módban mértél: az alpha egyszer sem gondolkodott/);
+  const dom = await openFirst(buildDashboardData([v]));
+  const doc = dom.window.document;
+  assert.match(doc.querySelector('.notice.thinking')?.textContent ?? '', /Gondolkodó mód\. Nem azonos/);
+  const tokens = [...doc.querySelectorAll('.tile')].find((t) => /Generált token/.test(t.textContent ?? ''))!;
+  assert.match(tokens.textContent ?? '', /bukottaké is/);
+  dom.window.close();
+  // An older view counted answers only, and says so.
+  const old = JSON.parse(JSON.stringify(v));
+  delete old.thinking;
+  const dom2 = await openFirst(buildDashboardData([old]));
+  const doc2 = dom2.window.document;
+  assert.equal(doc2.querySelector('.notice.thinking'), null);
+  const tokens2 = [...doc2.querySelectorAll('.tile')].find((t) => /Generált token/.test(t.textContent ?? ''))!;
+  assert.match(tokens2.textContent ?? '', /A sikeres kérésekből/);
   dom2.window.close();
 });
 

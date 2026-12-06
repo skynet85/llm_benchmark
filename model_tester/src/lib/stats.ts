@@ -168,7 +168,10 @@ export function summarise(results: TestResult[], slot: Slot, model: string): Mod
     avgTokensPerSecond: median(aggregates.map((a) => a.medianTokensPerSecond)),
     avgDurationSec: median(aggregates.map((a) => a.medianDurationSec)),
     totalDurationSec: sum(runs.map((r) => r.durationMs / 1000)),
-    totalCompletionTokens: sum(ok.map((r) => r.completionTokens)),
+    // Every request's tokens, the failed ones included: a model that thinks
+    // until the limit and returns nothing spent those tokens all the same.
+    // Counting only the answers made the costliest failure look free.
+    totalCompletionTokens: sum(runs.map((r) => r.completionTokens || 0)),
     tpsSpreadPct: relativeSpread(ok.map((r) => r.tokensPerSecond)),
     medianTtft: (() => {
       const t = aggregates.map((a) => a.medianTtft).filter((x): x is number => typeof x === 'number');
@@ -291,6 +294,39 @@ export function pairedCriteria(aggregates: TestAggregate[]): PairedCriteria {
       else if (pb) out.bOnly += 1;
       else out.neither += 1;
     }
+  }
+  return out;
+}
+
+/**
+ * Task-level comparison of the two slots: the unit the quality verdict rests on.
+ *
+ * Criteria are not independent observations. One empty answer zeroes every
+ * criterion of its task at once, so a single failure used to count as seven
+ * "discordant" criteria and could carry a sign test on its own. A task is
+ * counted once: won by the side whose median run scored more on it.
+ */
+export interface PairedTasks {
+  /** Tasks where A's median score is higher. */
+  aOnly: number;
+  /** Tasks where B's median score is higher. */
+  bOnly: number;
+  /** Tasks both sides scored the same. */
+  same: number;
+}
+
+export function pairedTasks(aggregates: TestAggregate[]): PairedTasks {
+  const out: PairedTasks = { aOnly: 0, bOnly: 0, same: 0 };
+  const ids = new Set(aggregates.map((a) => a.testId));
+  for (const id of ids) {
+    const test = BENCHMARK_TESTS.find((t) => t.id === id);
+    if (!test?.validate) continue;
+    const a = aggregates.find((x) => x.testId === id && x.slot === 'A');
+    const b = aggregates.find((x) => x.testId === id && x.slot === 'B');
+    if (!a || !b) continue;
+    if (a.medianScore > b.medianScore) out.aOnly += 1;
+    else if (b.medianScore > a.medianScore) out.bOnly += 1;
+    else out.same += 1;
   }
   return out;
 }

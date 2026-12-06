@@ -316,8 +316,9 @@ export async function main(argv: string[], log: (line: string) => void = console
   }
   if (slots.length === 2 && view.quality) {
     const q = view.quality;
-    log(`Minőség: ${q.winner === 'tie' ? `nincs kimutatható különbség (${q.aOnly}:${q.bOnly} eltérő szempont, p = ${q.p.toFixed(3)})` : `${q.winner} vezet (${q.aOnly}:${q.bOnly}, p = ${q.p.toFixed(3)})`}`);
+    log(`Minőség: ${q.winner === 'tie' ? `nincs kimutatható különbség (${q.aOnly}:${q.bOnly} eltérő feladat, p = ${q.p.toFixed(3)})` : `${q.winner} vezet (${q.aOnly}:${q.bOnly} feladat, p = ${q.p.toFixed(3)})`}`);
   }
+  if (view.thinking?.warning) log(`\nFigyelem: ${view.thinking.warning}`);
   log(`\nKimenet: ${jsonPath}\n         ${xmlPath}`);
 
   if (slots.some((s) => view[s].successes === 0)) {

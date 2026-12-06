@@ -46,6 +46,14 @@ const VerdictHero = forwardRef<HTMLElement, Props>(function VerdictHero(
           <p id="verdict-headline" className="text-lg font-semibold leading-snug text-slate-50 sm:text-xl">
             {verdict.headline}
           </p>
+          {verdict.warning && (
+            <p
+              data-testid="verdict-warning"
+              className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm leading-snug text-amber-200"
+            >
+              {verdict.warning}
+            </p>
+          )}
           <p className="mt-1.5 text-xs leading-snug text-muted">{verdict.caveat}</p>
         </div>
       </div>

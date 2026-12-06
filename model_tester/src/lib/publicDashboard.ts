@@ -746,6 +746,11 @@ function detailHtml(r){
      +'<br>Ez érvényes mérés — két különböző modellnél sokszor nincs is más választás —, de a különbségek '
      +'egy része ezekből is fakadhat, nem csak a modellekből.</div>';
   }
+  /* Different thinking modes, or a model that reasoned its token budget away:
+     the numbers below compare configurations as much as models. */
+  if(r.thinking&&r.thinking.warning){
+    h+='<div class="notice warn thinking"><b>Gondolkodó mód.</b> '+esc(r.thinking.warning)+'</div>';
+  }
   if(r.deterministic&&r.config.repeats>1){
     h+='<div class="notice info"><b>Determinisztikus dekódolás</b> (temp 0, top_p 1). Ilyenkor a '
      +r.config.repeats+' ismétlés nem a mintavételi szórást méri, hanem a szerveroldali '
@@ -770,7 +775,7 @@ function detailHtml(r){
 
   h+='<div class="tiles">';
   /* The quality lead is highlighted only when the app would claim it: the
-     criteria that split the models must lean one way beyond chance. Runs
+     tasks that split the models must lean one way beyond chance. Runs
      exported before this field existed fall back to the raw comparison. */
   var q=r.quality;
   var qHint=r.A.score.scoredTests+' zárt formájú feladat, futásonkénti medián';
@@ -791,7 +796,10 @@ function detailHtml(r){
   h+=tile('Idő / használható válasz',uHint,
     secs(usableOf(r.A))+sr(r.A),o?null:secs(usableOf(r.B))+sr(r.B),
     uw==='A',uw==='B');
-  h+=tile('Generált token','A teljes futás alatt, gondolkodással együtt',
+  /* Since 2026-12 the total counts failed requests too; views carrying the
+     thinking field were built that way, older ones counted answers only. */
+  h+=tile('Generált token',r.thinking?'Minden kérésé, a bukottaké is, gondolkodással együtt'
+     :'A sikeres kérésekből, gondolkodással együtt',
     num(r.A.totalCompletionTokens),o?null:num(r.B.totalCompletionTokens),
     r.A.totalCompletionTokens<r.B.totalCompletionTokens,r.B.totalCompletionTokens<r.A.totalCompletionTokens);
   h+=tile('Sebesség','Token/mp, az LM Studio saját mérése',
